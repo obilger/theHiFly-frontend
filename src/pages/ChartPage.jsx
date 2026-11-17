@@ -1,0 +1,1211 @@
+import { useEffect, useMemo, useState, useCallback, useRef } from "react";
+import { useSearchParams } from "react-router-dom";
+import axios from "axios";
+import { useAuth } from "@/hooks/useAuth";
+import { AuthDialog } from "@/components/auth/AuthDialog";
+import { toast } from "sonner";
+import { MainChart } from "@/components/chart/MainChart";
+import { PineEditorPanel } from "@/components/chart/PineEditorPanel";
+import { WorkspaceMenuPopover } from "@/components/chart/WorkspaceMenuPopover";
+import { NewWorkspaceDialog } from "@/components/chart/NewWorkspaceDialog";
+import { DeleteWorkspaceDialog } from "@/components/chart/DeleteWorkspaceDialog";
+import { SaveAsWorkspaceDialog } from "@/components/chart/SaveAsWorkspaceDialog";
+import { IndicatorSettingsDialog } from "@/components/layout/IndicatorSettingsDialog";
+import { Watchlist } from "@/components/watchlist/Watchlist";
+import { SymbolDetails } from "@/components/watchlist/SymbolDetails";
+import { SymbolNews } from "@/components/watchlist/SymbolNews";
+import { SymbolSearch } from "@/components/SymbolSearch";
+import { AlertDialog } from "@/components/alerts/AlertDialog";
+import { ListNameDialog } from "@/components/watchlist/ListNameDialog";
+import { AlertsPanel } from "@/components/alerts/AlertsPanel";
+import { NewsPanel } from "@/components/news/NewsPanel";
+import { CalendarPanel } from "@/components/calendar/CalendarPanel";
+import { MobileNewsSheet } from "@/components/layout/MobileNewsSheet";
+import { RightRail } from "@/components/layout/RightRail";
+import { useAlerts } from "@/hooks/useAlerts";
+import { useQuotes } from "@/hooks/useQuotes";
+import { useWatchlist } from "@/hooks/useWatchlist";
+import { usePersistedState } from "@/hooks/usePersistedState";
+import { useMobileLayout } from "@/hooks/useMobileLayout";
+import { useSubscription } from "@/hooks/useSubscription";
+import PaywallModal from "@/components/subscription/PaywallModal";
+import { MobileTopBar } from "@/components/layout/MobileTopBar";
+import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
+import { MobileAlertsContent } from "@/components/layout/MobileAlertsSheet";
+import { MobileAccountContent } from "@/components/layout/MobileAccountSheet";
+import { DEFAULT_PARAMS, mergeParams } from "@/lib/indicatorParams";
+import { displaySymbol } from "@/lib/format";
+import { useTranslation } from "@/i18n/LanguageContext";
+import { TEMPLATES } from "@/components/chart/PineEditorPanel";
+
+export const DEFAULT_INDICATORS = {
+  ribbon: true,
+  volume: true,
+  volumeProfile: true,
+  rsi: false,
+  macd: true,
+  stochasticRsi: true,
+};
+
+export const DEFAULT_PINESCRIPTS = [
+  {
+    id: "pine-default-ema-ribbon",
+    title: "EMA Ribbon",
+    code: TEMPLATES.emaRibbon,
+    overlay: true,
+  },
+];
+
+export const DEFAULT_VELA_STATE = {
+  version: 1,
+  layout: "single",
+  charts: [
+    {
+      id: "c0",
+      symbol: "yahoo:BTC-USD",
+      timeframe: "60",
+      rendererConfig: {
+        layout: {
+          textColor: "#787b86",
+        },
+        grid: {
+          vertLines: { visible: false },
+          horzLines: { visible: false },
+        },
+        priceScale: {
+          borderColor: "#252a34",
+        },
+      },
+      indicators: {
+        manifest: [],
+        natives: ["volume", "vpvr", "macd", "stochastic-rsi"],
+      },
+    },
+  ],
+};
+
+export default function ChartPage() {
+  const { t } = useTranslation();
+  const { isMobile, isMobileLandscape, isMobilePortrait } = useMobileLayout();
+  const [mobileTab, setMobileTab] = useState("watchlist");
+  const [mobileNewsTab, setMobileNewsTab] = useState("symbol");
+  const [selectedMobileNews, setSelectedMobileNews] = useState(null);
+
+  const mobileChartRef = useRef(null);
+
+  const [theme, setTheme] = usePersistedState("app-theme", "dark");
+  const [fontSize, setFontSize] = usePersistedState("watchlist-font-size", "14");
+
+  useEffect(() => {
+    if (!["12", "14", "16"].includes(String(fontSize))) setFontSize("14");
+  }, [fontSize, setFontSize]);
+  // Workspace data is account-owned and must come only from the authenticated backend.
+  // Do not persist these values in browser-wide localStorage: that would leak state
+  // between accounts sharing the same browser.
+  const [symbol, setSymbol] = useState("BTC-USD");
+  const [interval, setInterval] = useState("1h");
+  const [indicators, setIndicators] = useState(DEFAULT_INDICATORS);
+  const [storedParams, setStoredParams] = useState(DEFAULT_PARAMS);
+  const params = useMemo(() => mergeParams(storedParams), [storedParams]);
+  const [activePineScript, setActivePineScript] = useState(TEMPLATES.emaRibbon);
+  const [pineScripts, setPineScripts] = useState(DEFAULT_PINESCRIPTS);
+  const [pineRunRequest, setPineRunRequest] = useState(null);
+  const pineRunRequestCounterRef = useRef(0);
+  const [pineEditorOpen, setPineEditorOpen] = usePersistedState("pine-editor-open", false);
+  const [settingsId, setSettingsId] = useState(null);
+  const [velaState, setVelaState] = useState(DEFAULT_VELA_STATE);
+  const [workspaceLoadedUserId, setWorkspaceLoadedUserId] = useState(null);
+  const workspaceLoadUserRef = useRef(null);
+
+  // Named workspaces state
+  const [workspaces, setWorkspaces] = useState([
+    {
+      id: "default",
+      name: "Default",
+      interval: "1h",
+      indicators: DEFAULT_INDICATORS,
+      indicator_params: DEFAULT_PARAMS,
+      active_pinescript: TEMPLATES.emaRibbon,
+      pinescripts: DEFAULT_PINESCRIPTS,
+      vela_state: DEFAULT_VELA_STATE,
+    },
+  ]);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState("default");
+  const [workspaceMenuAnchor, setWorkspaceMenuAnchor] = useState(null);
+  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+  const [newWorkspaceDialogOpen, setNewWorkspaceDialogOpen] = useState(false);
+  const [saveAsDialogOpen, setSaveAsDialogOpen] = useState(false);
+  const [deleteWorkspaceTarget, setDeleteWorkspaceTarget] = useState(null);
+
+  const [alertOpen, setAlertOpen] = useState(false);
+  const [alertInitialPrice, setAlertInitialPrice] = useState(null);
+  const [alertTargetPane, setAlertTargetPane] = useState(null);
+  const [editAlertItem, setEditAlertItem] = useState(null);
+  const [flashedAlert, setFlashedAlert] = useState(null);
+  const cursorPriceRef = useRef(null);
+  const flashTimerRef = useRef(null);
+
+  const handleSelectAlert = (al) => {
+    if (!al) return;
+    setSymbol(al.symbol);
+    setFlashedAlert(al);
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = setTimeout(() => {
+      setFlashedAlert(null);
+    }, 2500);
+  };
+  const [listDialog, setListDialog] = useState(null);
+  const [rail, setRail] = useState("watchlist");
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  const [bottomHeight, setBottomHeight] = usePersistedState("right-sidebar-bottom-height", 280);
+  const [sidebarWidth, setSidebarWidth] = usePersistedState("right-sidebar-width", 340);
+  const isDraggingVerticalRef = useRef(false);
+  const isDraggingHorizontalRef = useRef(false);
+
+  const handleResizeBottomMouseDown = useCallback((e) => {
+    e.preventDefault();
+    isDraggingVerticalRef.current = true;
+    const startY = e.clientY;
+    const startHeight = bottomHeight;
+
+    document.body.style.cursor = "ns-resize";
+    document.body.style.userSelect = "none";
+
+    const handleMouseMove = (moveEvent) => {
+      if (!isDraggingVerticalRef.current) return;
+      const deltaY = moveEvent.clientY - startY;
+      const newHeight = Math.max(100, Math.min(600, startHeight - deltaY));
+      setBottomHeight(newHeight);
+    };
+
+    const handleMouseUp = () => {
+      isDraggingVerticalRef.current = false;
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
+    };
+
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
+  }, [bottomHeight, setBottomHeight]);
+
+  const handleResizeSidebarMouseDown = useCallback((e) => {
+    e.preventDefault();
+    isDraggingHorizontalRef.current = true;
+    const startX = e.clientX;
+    const startWidth = sidebarWidth;
+
+    document.body.style.cursor = "ew-resize";
+    document.body.style.userSelect = "none";
+
+    const handleMouseMove = (moveEvent) => {
+      if (!isDraggingHorizontalRef.current) return;
+      const deltaX = moveEvent.clientX - startX;
+      const newWidth = Math.max(240, Math.min(600, startWidth - deltaX));
+      setSidebarWidth(newWidth);
+    };
+
+    const handleMouseUp = () => {
+      isDraggingHorizontalRef.current = false;
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
+    };
+
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
+  }, [sidebarWidth, setSidebarWidth]);
+
+  const { user, config } = useAuth();
+  // On desktop, PineScript is always allowed. On mobile, allowed if MOBILE_PINESCRIPT_ENABLED is true or user is explicitly authorized.
+  const canUseMobilePine = !isMobile || Boolean(config?.mobile_pinescript_enabled || user?.allow_mobile_pinescript);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.__canUseMobilePine = canUseMobilePine;
+    }
+  }, [canUseMobilePine]);
+  // A workspace is ready only when the response belongs to the currently authenticated user.
+  const workspaceLoaded = Boolean(user?.user_id && workspaceLoadedUserId === user.user_id);
+  const { subStatus, offerings, showPaywall, fetchStatus, syncRevenueCat, cancelSubscription, reactivateSubscription } = useSubscription();
+  const [paywallManualOpen, setPaywallManualOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authMessage, setAuthMessage] = useState("");
+
+  const requireAuth = useCallback((message) => {
+    setAuthMessage(message || t("prompts.pleaseSignIn"));
+    setAuthOpen(true);
+  }, [t]);
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    const v = searchParams.get("verified");
+    if (v) {
+      if (v === "1") {
+        toast.success(t("auth.emailConfirmedCanLogin"));
+        setAuthOpen(true);
+      } else toast.error(v === "expired" ? t("chart.linkExpired") : t("chart.linkInvalid"));
+      setSearchParams({}, { replace: true });
+    }
+
+    // Check if returning from Stripe checkout redirect (check both sessionStorage and localStorage)
+    const pendingCheckout = sessionStorage.getItem("pending_stripe_checkout") || localStorage.getItem("pending_stripe_checkout");
+    if (pendingCheckout) {
+      sessionStorage.removeItem("pending_stripe_checkout");
+      localStorage.removeItem("pending_stripe_checkout");
+      syncRevenueCat().then((res) => {
+        if (res && res.has_access) {
+          toast.success(t("subscription.subscriptionActivated"));
+        }
+      });
+    }
+  }, [searchParams, setSearchParams, syncRevenueCat, t]);
+
+  // Toast trigger on subscription activation transition
+  const prevSubStatusRef = useRef(subStatus?.status);
+  useEffect(() => {
+    if (prevSubStatusRef.current && prevSubStatusRef.current !== "active" && subStatus?.status === "active") {
+      toast.success(t("subscription.subscriptionActivated"));
+    }
+    prevSubStatusRef.current = subStatus?.status;
+  }, [subStatus?.status, t]);
+
+  const watchlist = useWatchlist(user, requireAuth);
+
+  // Load each authenticated user's workspace once. Workspace state is server-owned;
+  // a missing workspace means a clean default state, never browser-local leftovers.
+  // The ref also prevents React StrictMode from issuing duplicate GET requests.
+  useEffect(() => {
+    const userId = user?.user_id;
+    const resetWorkspaceState = () => {
+      setSymbol("BTC-USD");
+      setInterval("1h");
+      setIndicators(DEFAULT_INDICATORS);
+      setStoredParams(DEFAULT_PARAMS);
+      setActivePineScript(TEMPLATES.emaRibbon);
+      setPineScripts(DEFAULT_PINESCRIPTS);
+      setVelaState(DEFAULT_VELA_STATE);
+    };
+
+    if (!userId) {
+      workspaceLoadUserRef.current = null;
+      setWorkspaceLoadedUserId(null);
+      resetWorkspaceState();
+      return;
+    }
+    if (workspaceLoadUserRef.current === userId) return;
+
+    workspaceLoadUserRef.current = userId;
+    setWorkspaceLoadedUserId(null);
+    resetWorkspaceState();
+
+    // Remove legacy browser-wide workspace keys. They are intentionally no longer read.
+    try {
+      [
+        "tv-clone-symbol",
+        "tv-clone-interval",
+        "tv-clone-workspace-indicators",
+        "tv-clone-indicator-params",
+        "tv-clone-active-pinescript",
+        "tv-clone-workspace-pinescripts",
+      ].forEach((key) => localStorage.removeItem(key));
+    } catch (_) {}
+
+    axios
+      .get(`${process.env.REACT_APP_BACKEND_URL}/api/user/workspaces`)
+      .then((res) => {
+        // Ignore a response belonging to an account that has since logged out or changed.
+        if (workspaceLoadUserRef.current !== userId) return;
+        const list = res.data?.workspaces;
+        const activeId = res.data?.active_workspace_id;
+        if (Array.isArray(list) && list.length > 0) {
+          setWorkspaces(list);
+          const activeWs = list.find((w) => w.id === activeId) || list[0];
+          setActiveWorkspaceId(activeWs.id);
+
+          if (activeWs.symbol) setSymbol(activeWs.symbol);
+          if (activeWs.interval) setInterval(activeWs.interval);
+          if (activeWs.indicators) setIndicators(activeWs.indicators);
+          if (activeWs.indicator_params) setStoredParams(activeWs.indicator_params);
+          if (activeWs.active_pinescript !== undefined) {
+            setActivePineScript(typeof activeWs.active_pinescript === "string" ? activeWs.active_pinescript : "");
+          }
+          setPineScripts(Array.isArray(activeWs.pinescripts) ? activeWs.pinescripts : []);
+          setVelaState(activeWs.vela_state || null);
+        }
+      })
+      .catch(() => {
+        if (workspaceLoadUserRef.current === userId) resetWorkspaceState();
+      })
+      .finally(() => {
+        if (workspaceLoadUserRef.current === userId) setWorkspaceLoadedUserId(userId);
+      });
+  }, [user?.user_id]);
+  const [alertSymbols, setAlertSymbols] = useState([]);
+  const quoteSymbols = useMemo(
+    () => Array.from(new Set([symbol, ...watchlist.allSymbols, ...alertSymbols])),
+    [watchlist.allSymbols, symbol, alertSymbols],
+  );
+  const { quotes } = useQuotes(quoteSymbols);
+  const { alerts, create: createAlert, update: updateAlert, remove: removeAlert, reset: resetAlert, triggeredCount } = useAlerts(quotes, user?.user_id);
+
+  const handleCreateAlert = async (payload) => {
+    const res = await createAlert(payload);
+    setRail("alerts");
+    return res;
+  };
+
+  const handleUpdateAlert = async (id, patch) => {
+    const res = await updateAlert(id, patch);
+    setRail("alerts");
+    return res;
+  };
+  useEffect(() => {
+    const activeAlerts = Array.isArray(alerts) ? alerts : [];
+    const syms = Array.from(new Set(activeAlerts.filter((a) => a.status === "active").map((a) => a.symbol))).sort();
+    setAlertSymbols((prev) => (prev.join(",") === syms.join(",") ? prev : syms));
+  }, [alerts]);
+
+  const [targetSection, setTargetSection] = useState(null);
+
+  const addToWatchlist = (s) => {
+    if (targetSection) {
+      watchlist.add(s, targetSection.title, targetSection.index);
+      setTargetSection((prev) =>
+        prev
+          ? {
+              ...prev,
+              index: prev.index != null ? prev.index + 1 : undefined,
+            }
+          : null
+      );
+    } else {
+      watchlist.add(s);
+    }
+    toast.success(t("watchlist.addedToWatchlist", { symbol: displaySymbol(s) }));
+  };
+  const listActions = {
+    lists: watchlist.lists,
+    active: watchlist.active,
+    onSelect: watchlist.setActive,
+    onCreate: () => setListDialog("create"),
+    onRename: () => setListDialog("rename"),
+    onDelete: () => {
+      const name = watchlist.active.name;
+      watchlist.deleteList(watchlist.active.id);
+      toast(t("watchlist.listDeleted", { name }));
+    },
+  };
+  const onListSubmit = (name, color) => {
+    if (listDialog === "create") {
+      watchlist.createList(name, color);
+      toast.success(t("watchlist.listCreated", { name: name.trim() }));
+    } else watchlist.renameList(watchlist.active.id, name, color);
+  };
+
+  // Keep the app's workspace script ledger in sync with scripts added by Vela's Indicators picker.
+  useEffect(() => {
+    const handlePineScriptAdded = (event) => {
+      const script = event.detail;
+      if (!script?.code) return;
+      setActivePineScript(script.code);
+      setPineScripts((prev) => {
+        const list = Array.isArray(prev) ? prev : [];
+        const existing = list.find((item) => item.code === script.code || item.title === script.title);
+        if (existing) {
+          return list.map((item) => item.id === existing.id
+            ? { ...item, title: script.title, code: script.code, overlay: script.overlay }
+            : item);
+        }
+        return [...list, {
+          id: "pine-picker-" + Date.now(),
+          title: script.title || "PineScript",
+          code: script.code,
+          overlay: script.overlay !== false,
+        }];
+      });
+    };
+    window.addEventListener("tradingcharts:pinescript-added", handlePineScriptAdded);
+    return () => window.removeEventListener("tradingcharts:pinescript-added", handlePineScriptAdded);
+  }, []);
+
+  const handlePineScriptRemoved = useCallback((removed) => {
+    if (!removed?.code) return;
+    setPineScripts((prev) => (Array.isArray(prev) ? prev.filter((item) => item.code !== removed.code) : []));
+  }, []);
+
+  const handleToggleIndicator = (id) => {
+    if (!user) {
+      requireAuth(t("prompts.pleaseSignInIndicators"));
+      return;
+    }
+    setIndicators((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const currentWorkspace = useMemo(() => {
+    return workspaces.find((w) => w.id === activeWorkspaceId) || workspaces[0] || { name: "Default" };
+  }, [workspaces, activeWorkspaceId]);
+
+  const handleSaveWorkspace = async (currentVelaState) => {
+    if (!user) {
+      toast.error(t("prompts.pleaseSignInSaveWorkspace"));
+      requireAuth(t("prompts.pleaseSignInSaveWorkspace"));
+      return false;
+    }
+    try {
+      const stateToSave = currentVelaState || velaState;
+      const res = await axios.put(`${process.env.REACT_APP_BACKEND_URL}/api/user/workspaces/${activeWorkspaceId}`, {
+        name: currentWorkspace.name,
+        interval,
+        indicators,
+        indicator_params: storedParams,
+        active_pinescript: activePineScript,
+        pinescripts: pineScripts,
+        vela_state: stateToSave,
+      });
+      if (res.data?.workspace) {
+        setWorkspaces((prev) =>
+          prev.map((w) => (w.id === activeWorkspaceId ? res.data.workspace : w))
+        );
+        if (res.data.workspace.vela_state) {
+          setVelaState(res.data.workspace.vela_state);
+        } else if (stateToSave) {
+          setVelaState(stateToSave);
+        }
+      } else if (stateToSave) {
+        setVelaState(stateToSave);
+      }
+      toast.success(t("workspaces.workspaceSaved"));
+      return true;
+    } catch (_) {
+      toast.error(t("chart.workspaceSaveError"));
+      return false;
+    }
+  };
+
+  const handleSelectWorkspace = async (ws) => {
+    if (!ws || ws.id === activeWorkspaceId) return;
+    setActiveWorkspaceId(ws.id);
+    if (ws.interval) setInterval(ws.interval);
+    setIndicators(ws.indicators || DEFAULT_INDICATORS);
+    setStoredParams(ws.indicator_params || DEFAULT_PARAMS);
+    setActivePineScript(typeof ws.active_pinescript === "string" ? ws.active_pinescript : "");
+    setPineScripts(Array.isArray(ws.pinescripts) ? ws.pinescripts : []);
+    setVelaState(ws.vela_state || null);
+
+    if (user) {
+      try {
+        await axios.put(`${process.env.REACT_APP_BACKEND_URL}/api/user/workspaces/${ws.id}/activate`);
+      } catch (e) {
+        console.warn("Failed to activate workspace on server:", e);
+      }
+    }
+    toast.success(t("workspaces.workspaceLoaded", { name: ws.name }));
+  };
+
+  const handleOpenWorkspaceMenu = (triggerBtn) => {
+    setWorkspaceMenuAnchor(triggerBtn || null);
+    setWorkspaceMenuOpen((prev) => !prev);
+  };
+
+  const handleRequestNewWorkspace = () => {
+    if (!user) {
+      requireAuth(t("prompts.pleaseSignInSaveWorkspace"));
+      return;
+    }
+    setNewWorkspaceDialogOpen(true);
+  };
+
+  const handleRequestSaveAsWorkspace = () => {
+    if (!user) {
+      requireAuth(t("prompts.pleaseSignInSaveWorkspace"));
+      return;
+    }
+    setSaveAsDialogOpen(true);
+  };
+
+  const handleSaveAsWorkspace = async (name) => {
+    if (!user) {
+      requireAuth(t("prompts.pleaseSignInSaveWorkspace"));
+      return;
+    }
+    try {
+      const res = await axios.post(`${process.env.REACT_APP_BACKEND_URL}/api/user/workspaces`, {
+        name,
+        interval,
+        indicators,
+        indicator_params: storedParams,
+        active_pinescript: activePineScript,
+        pinescripts: pineScripts,
+        vela_state: velaState,
+      });
+
+      const newWs = res.data?.workspace;
+      const newActiveId = res.data?.active_workspace_id || newWs.id;
+      setWorkspaces((prev) => [...prev, newWs]);
+      setActiveWorkspaceId(newActiveId);
+      toast.success(t("workspaces.workspaceCreated", { name }));
+    } catch (_) {
+      toast.error(t("chart.workspaceSaveError"));
+    }
+  };
+
+  const handleCreateWorkspace = async (name) => {
+    if (!user) {
+      requireAuth(t("prompts.pleaseSignInSaveWorkspace"));
+      return;
+    }
+    try {
+      // Empty indicators / price-only layout
+      const emptyIndicators = {
+        ribbon: false,
+        volume: false,
+        volumeProfile: false,
+        rsi: false,
+        macd: false,
+        stochasticRsi: false,
+      };
+      const res = await axios.post(`${process.env.REACT_APP_BACKEND_URL}/api/user/workspaces`, {
+        name,
+        interval: "1h",
+        indicators: emptyIndicators,
+        indicator_params: DEFAULT_PARAMS,
+        active_pinescript: "",
+        pinescripts: [],
+        vela_state: null,
+      });
+
+      const newWs = res.data?.workspace;
+      const newActiveId = res.data?.active_workspace_id || newWs.id;
+      setWorkspaces((prev) => [...prev, newWs]);
+      setActiveWorkspaceId(newActiveId);
+      setInterval("1h");
+      setIndicators(emptyIndicators);
+      setStoredParams(DEFAULT_PARAMS);
+      setActivePineScript("");
+      setPineScripts([]);
+      setVelaState(null);
+      toast.success(t("workspaces.workspaceCreated", { name }));
+    } catch (_) {
+      toast.error(t("chart.workspaceCreateError"));
+    }
+  };
+
+  const handleRenameWorkspace = async (workspaceId, newName) => {
+    if (!user) {
+      requireAuth(t("prompts.pleaseSignInSaveWorkspace"));
+      return;
+    }
+    try {
+      const res = await axios.put(`${process.env.REACT_APP_BACKEND_URL}/api/user/workspaces/${workspaceId}`, {
+        name: newName,
+      });
+      const updated = res.data?.workspace;
+      setWorkspaces((prev) =>
+        prev.map((w) => (w.id === workspaceId ? { ...w, name: updated?.name || newName } : w))
+      );
+      toast.success(t("workspaces.workspaceRenamed", { name: newName }));
+    } catch (_) {
+      toast.error(t("chart.workspaceRenameError"));
+    }
+  };
+
+  const handleRequestDeleteWorkspace = (ws) => {
+    if (!user) {
+      requireAuth(t("prompts.pleaseSignInSaveWorkspace"));
+      return;
+    }
+    if (workspaces.length <= 1) {
+      toast.error(t("workspaces.cannotDeleteLast"));
+      return;
+    }
+    setDeleteWorkspaceTarget(ws);
+  };
+
+  const handleConfirmDeleteWorkspace = async (workspaceId) => {
+    if (!user) return;
+    try {
+      const wsToDelete = workspaces.find((w) => w.id === workspaceId);
+      const res = await axios.delete(`${process.env.REACT_APP_BACKEND_URL}/api/user/workspaces/${workspaceId}`);
+      if (res.data?.ok) {
+        const remaining = workspaces.filter((w) => w.id !== workspaceId);
+        setWorkspaces(remaining);
+        if (res.data.fallback) {
+          const fallbackWs = res.data.workspace || remaining[0];
+          setActiveWorkspaceId(fallbackWs.id);
+          if (fallbackWs.interval) setInterval(fallbackWs.interval);
+          setIndicators(fallbackWs.indicators || DEFAULT_INDICATORS);
+          setStoredParams(fallbackWs.indicator_params || DEFAULT_PARAMS);
+          setActivePineScript(typeof fallbackWs.active_pinescript === "string" ? fallbackWs.active_pinescript : "");
+          setPineScripts(Array.isArray(fallbackWs.pinescripts) ? fallbackWs.pinescripts : []);
+          setVelaState(fallbackWs.vela_state || null);
+          toast.warning(t("workspaces.deleteActiveWarning"));
+        }
+        toast.success(t("workspaces.workspaceDeleted", { name: wsToDelete?.name || "Workspace" }));
+      }
+    } catch (_) {
+      toast.error(t("chart.workspaceDeleteError"));
+    }
+  };
+
+  useEffect(() => {
+    if (theme === "light") {
+      document.documentElement.classList.add("light");
+      document.documentElement.classList.remove("dark");
+    } else {
+      document.documentElement.classList.add("dark");
+      document.documentElement.classList.remove("light");
+    }
+  }, [theme]);
+
+  // The chart workspace is mounted while hidden behind the mobile Watchlist tab.
+  // Reapply its theme on the next frame after the Chart tab becomes visible.
+  useEffect(() => {
+    if (!isMobilePortrait || mobileTab !== "chart") return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      mobileChartRef.current?.refreshTheme?.();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [isMobilePortrait, mobileTab, theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  }, [setTheme]);
+
+  return (
+    <div className={`h-screen w-screen flex flex-col bg-background text-foreground overflow-hidden ${theme}`} data-testid="chart-page">
+      {/* Mobile Portrait / Mobile Landscape Layout */}
+      {isMobile ? (
+        <div className="flex flex-col h-full w-full overflow-hidden">
+          {/* Top Bar on Mobile Portrait */}
+          {isMobilePortrait && (
+            <MobileTopBar
+              symbol={symbol}
+              onOpenSearch={() => setSearchOpen(true)}
+              theme={theme}
+              onToggleTheme={toggleTheme}
+              onOpenProfile={() => setMobileTab("profile")}
+              onOpenChartSettings={
+                mobileTab === "chart"
+                  ? () => {
+                      mobileChartRef.current?.openSettings?.("Canvas");
+                    }
+                  : undefined
+              }
+            />
+          )}
+
+          {/* Main Content Area on Mobile */}
+          <div className="flex-1 min-h-0 flex flex-col relative">
+            {/* Primary Watchlist View (Mobile Portrait) */}
+            {isMobilePortrait && mobileTab === "watchlist" && (
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-background" data-testid="mobile-watchlist-page">
+                <div className="flex-1 min-h-0 overflow-y-auto">
+                  <Watchlist
+                    sections={watchlist.sections}
+                    quotes={quotes}
+                    active={symbol}
+                    isMobile={true}
+                    onSelect={(s) => {
+                      setSymbol(s);
+                      setMobileTab("chart");
+                    }}
+                    onRemove={watchlist.remove}
+                    onAdd={(sec, idx) => {
+                      setTargetSection(sec !== undefined ? { title: sec, index: idx } : null);
+                      setSearchOpen(true);
+                    }}
+                    onAddAlert={(sym, initialPrice) => {
+                      setSymbol(sym);
+                      setAlertInitialPrice(initialPrice ?? quotes[sym]?.price);
+                      setAlertTargetPane(null);
+                      setEditAlertItem(null);
+                      setAlertOpen(true);
+                    }}
+                    lists={listActions}
+                    onMoveSymbol={watchlist.moveSymbol}
+                    onMoveToList={(sym, targetId) => {
+                      watchlist.moveToList(sym, targetId);
+                      const targetList = watchlist.lists.find((l) => l.id === targetId);
+                      if (targetList) toast.success(t("watchlist.movedToList", { symbol: displaySymbol(sym), list: targetList.name }));
+                    }}
+                    onAddToList={(sym, targetId) => {
+                      watchlist.addToList(sym, targetId);
+                      const targetList = watchlist.lists.find((l) => l.id === targetId);
+                      if (targetList) toast.success(t("watchlist.addedToWatchlist", { symbol: displaySymbol(sym) }));
+                    }}
+                    onAddSection={(title, targetSec, idx) => {
+                      watchlist.addSection(title, targetSec, idx);
+                      toast.success(t("watchlist.sectionAdded"));
+                    }}
+                    onDeleteSection={(secTitle) => {
+                      watchlist.deleteSection(secTitle);
+                      toast(t("watchlist.sectionDeleted", { title: secTitle }));
+                    }}
+                    onRenameSection={(oldTitle, newTitle) => {
+                      watchlist.renameSection(oldTitle, newTitle);
+                      toast.success(t("watchlist.sectionRenamed"));
+                    }}
+                    allLists={watchlist.lists}
+                    showExtHours={watchlist.showExtHours}
+                    onToggleExtHours={watchlist.toggleExtHours}
+                    fontSize={fontSize}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Primary News View with Sub-tabs (Mobile Portrait) */}
+            {isMobilePortrait && mobileTab === "news" && (
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-background" data-testid="mobile-news-page" data-font-scale style={{ fontSize: `${fontSize}px`, "--font-scale": Number(fontSize) / 14 }}>
+                {/* News Sub-Tabs Header */}
+                <div className="h-10 shrink-0 border-b border-border bg-card flex items-center px-2 gap-2">
+                  <button
+                    type="button"
+                    data-testid="mobile-news-tab-symbol"
+                    onClick={() => setMobileNewsTab("symbol")}
+                    className={`flex-1 py-1 px-3 text-xs font-medium rounded transition-colors text-center truncate ${
+                      mobileNewsTab === "symbol"
+                        ? "bg-primary text-primary-foreground font-semibold"
+                        : "bg-muted/50 text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {t("news.symbolNews")} · {displaySymbol(symbol)}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="mobile-news-tab-all"
+                    onClick={() => setMobileNewsTab("all")}
+                    className={`flex-1 py-1 px-3 text-xs font-medium rounded transition-colors text-center truncate ${
+                      mobileNewsTab === "all"
+                        ? "bg-primary text-primary-foreground font-semibold"
+                        : "bg-muted/50 text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {t("news.allNews")}
+                  </button>
+                </div>
+
+                {/* News Sub-Tab Content */}
+                {mobileNewsTab === "symbol" ? (
+                  <div className="flex-1 min-h-0 overflow-y-auto tv-scroll p-2">
+                    <SymbolDetails symbol={symbol} quote={quotes[symbol]} showExtHours={watchlist.showExtHours} />
+                    <SymbolNews symbol={symbol} onSelectNews={setSelectedMobileNews} fontSize={fontSize} />
+                  </div>
+                ) : (
+                  <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                    <NewsPanel currentSymbol={symbol} onSelectNews={setSelectedMobileNews} fontSize={fontSize} />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Full-Page Calendar View (Mobile Portrait) */}
+            {isMobilePortrait && mobileTab === "calendar" && (
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-background" data-testid="mobile-calendar-page">
+                <CalendarPanel fontSize={fontSize} />
+              </div>
+            )}
+
+            {/* Full-Page Alerts View (Mobile Portrait) */}
+            {isMobilePortrait && mobileTab === "alerts" && (
+              <MobileAlertsContent
+                fontSize={fontSize}
+                alerts={alerts}
+                quotes={quotes}
+                onSelectAlert={(al) => {
+                  handleSelectAlert(al);
+                  setMobileTab("chart");
+                }}
+                onRemoveAlert={removeAlert}
+                onResetAlert={resetAlert}
+                onAddAlert={() => {
+                  setEditAlertItem(null);
+                  setAlertOpen(true);
+                }}
+                onEditAlert={(item) => {
+                  setEditAlertItem(item);
+                  setAlertOpen(true);
+                }}
+              />
+            )}
+
+            {/* Full-Page Profile View (Mobile Portrait) */}
+            {isMobilePortrait && mobileTab === "profile" && (
+              <MobileAccountContent
+                theme={theme}
+                onToggleTheme={toggleTheme}
+                fontSize={fontSize}
+                onFontSizeChange={setFontSize}
+                onOpenAuth={() => setAuthOpen(true)}
+                subStatus={subStatus}
+                onOpenPaywall={() => {
+                  setPaywallManualOpen(true);
+                }}
+                onCheckStatus={fetchStatus}
+                onCancelSubscription={cancelSubscription}
+                onReactivateSubscription={reactivateSubscription}
+              />
+            )}
+
+            {/* Main Full-Screen Chart Canvas (always visible on landscape, visible on portrait only when tab is chart) */}
+            <main
+              className={`flex-1 min-h-0 flex flex-col relative ${
+                isMobilePortrait && mobileTab !== "chart" ? "hidden" : ""
+              }`}
+              data-testid="chart-area"
+            >
+              <MainChart
+                ref={mobileChartRef}
+                key={`${user?.user_id || "anonymous"}-${activeWorkspaceId}`}
+                symbol={symbol}
+                interval={interval}
+                activePineScript={activePineScript}
+                pineScripts={pineScripts}
+                onPineScriptRemoved={handlePineScriptRemoved}
+                onSaveWorkspace={handleSaveWorkspace}
+                currentWorkspaceName={currentWorkspace?.name || "Default"}
+                onOpenWorkspaceMenu={handleOpenWorkspaceMenu}
+                isPineEditorOpen={false}
+                onTogglePineEditor={() => {}}
+                onOpenAlert={(pointerPrice, paneKind) => {
+                  const priceToUse = pointerPrice ?? cursorPriceRef.current ?? quotes[symbol]?.price;
+                  setAlertInitialPrice(priceToUse);
+                  setAlertTargetPane(paneKind ?? null);
+                  setEditAlertItem(null);
+                  setAlertOpen(true);
+                }}
+                onCrosshairPriceChange={(price) => {
+                  cursorPriceRef.current = price;
+                }}
+                alerts={alerts}
+                flashedAlert={flashedAlert}
+                onRemoveAlert={removeAlert}
+                onUpdateAlert={updateAlert}
+                velaState={velaState}
+                workspaceLoaded={workspaceLoaded}
+                theme={theme}
+                user={user}
+                indicators={indicators}
+                storedParams={storedParams}
+                canUsePineScript={canUseMobilePine}
+              />
+            </main>
+          </div>
+
+          {/* Bottom Nav Bar on Mobile Portrait */}
+          {isMobilePortrait && (
+            <MobileBottomNav
+              activeTab={mobileTab}
+              onSelectTab={(tab) => setMobileTab(tab)}
+              alertsBadgeCount={triggeredCount}
+            />
+          )}
+        </div>
+      ) : (
+        /* Desktop Layout */
+        <>
+          <div className="flex flex-1 min-h-0">
+            <main className="flex-1 min-w-0 flex flex-col" data-testid="chart-area">
+              <div className="flex-1 min-h-0 flex flex-col" data-testid="panes-container">
+                <MainChart
+                  key={`${user?.user_id || "anonymous"}-${activeWorkspaceId}`}
+                  symbol={symbol}
+                  interval={interval}
+                  activePineScript={activePineScript}
+                  pineScripts={pineScripts}
+                  onPineScriptRemoved={handlePineScriptRemoved}
+                  pineRunRequest={pineRunRequest}
+                  onSaveWorkspace={handleSaveWorkspace}
+                  currentWorkspaceName={currentWorkspace?.name || "Default"}
+                  onOpenWorkspaceMenu={handleOpenWorkspaceMenu}
+                  isPineEditorOpen={pineEditorOpen}
+                  onTogglePineEditor={() => setPineEditorOpen((prev) => !prev)}
+                  onOpenAlert={(pointerPrice, paneKind) => {
+                    const priceToUse = pointerPrice ?? cursorPriceRef.current ?? quotes[symbol]?.price;
+                    setAlertInitialPrice(priceToUse);
+                    setAlertTargetPane(paneKind ?? null);
+                    setEditAlertItem(null);
+                    setAlertOpen(true);
+                  }}
+                  onCrosshairPriceChange={(price) => {
+                    cursorPriceRef.current = price;
+                  }}
+                  alerts={alerts}
+                  flashedAlert={flashedAlert}
+                  onRemoveAlert={removeAlert}
+                  onUpdateAlert={updateAlert}
+                  velaState={velaState}
+              workspaceLoaded={workspaceLoaded}
+                  theme={theme}
+                  user={user}
+                  indicators={indicators}
+                  storedParams={storedParams}
+                  canUsePineScript={canUseMobilePine}
+                />
+              </div>
+              {canUseMobilePine && (
+                <PineEditorPanel
+                  script={activePineScript}
+                  onScriptChange={(code) => {
+                    // Editing or selecting a community script only changes the editor draft.
+                    // Applied scripts are updated only when the user explicitly clicks Add.
+                    setActivePineScript(code);
+                  }}
+                  onRunScript={(code) => {
+                    if (!user) {
+                      requireAuth(t("prompts.pleaseSignInPineScript"));
+                      return;
+                    }
+                    setActivePineScript(code);
+                    const match = code.match(/indicator\s*\(\s*["\']([^"\']+)["\']/i);
+                    const title = match ? match[1] : "PineScript";
+                    const overlay = !/\boverlay\s*=\s*false\b/i.test(code);
+                    setPineScripts((prev) => {
+                      const list = Array.isArray(prev) ? prev : [];
+                      const existing = list.find((item) => item.code === code || item.title === title);
+                      if (existing) return list.map((item) => item.id === existing.id ? { ...item, title, code, overlay } : item);
+                      return [...list, { id: "pine-" + Date.now(), title, code, overlay }];
+                    });
+                    pineRunRequestCounterRef.current += 1;
+                    setPineRunRequest({
+                      id: pineRunRequestCounterRef.current,
+                      code,
+                      title,
+                      overlay,
+                    });
+                    toast.success(t("pineEditor.scriptAddedToast"));
+                  }}
+                  isExpanded={pineEditorOpen}
+                  onToggleExpand={() => setPineEditorOpen((prev) => !prev)}
+                  user={user}
+                  onRequireAuth={requireAuth}
+                />
+              )}
+            </main>
+            {rail && (
+              <aside
+                style={{ width: `${sidebarWidth}px` }}
+                className="shrink-0 border-l border-border bg-card flex flex-col min-h-0 relative group/sidebar"
+                data-testid="right-sidebar"
+              >
+                {/* Horizontal Sidebar Resizer Handle (Left Border) */}
+                <div
+                  data-testid="sidebar-horizontal-resizer"
+                  onMouseDown={handleResizeSidebarMouseDown}
+                  className="absolute top-0 bottom-0 -left-1 w-2 cursor-ew-resize hover:bg-[#2962ff]/40 z-20 transition-colors"
+                  title={t("chart.dragResizeSidebar")}
+                />
+                <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                  {rail === "watchlist" ? (
+                    <Watchlist
+                      sections={watchlist.sections}
+                      quotes={quotes}
+                      active={symbol}
+                      isMobile={false}
+                      onSelect={setSymbol}
+                      onRemove={watchlist.remove}
+                      onAdd={(sec, idx) => {
+                        setTargetSection(sec !== undefined ? { title: sec, index: idx } : null);
+                        setSearchOpen(true);
+                      }}
+                      onAddAlert={(sym, initialPrice) => {
+                        setSymbol(sym);
+                        setAlertInitialPrice(initialPrice ?? quotes[sym]?.price);
+                        setAlertTargetPane(null);
+                        setEditAlertItem(null);
+                        setAlertOpen(true);
+                      }}
+                      lists={listActions}
+                      onMoveSymbol={watchlist.moveSymbol}
+                      onMoveToList={(sym, targetId) => {
+                        watchlist.moveToList(sym, targetId);
+                        const targetList = watchlist.lists.find((l) => l.id === targetId);
+                        if (targetList) toast.success(t("watchlist.movedToList", { symbol: displaySymbol(sym), list: targetList.name }));
+                      }}
+                      onAddToList={(sym, targetId) => {
+                        watchlist.addToList(sym, targetId);
+                        const targetList = watchlist.lists.find((l) => l.id === targetId);
+                        if (targetList) toast.success(t("watchlist.addedToWatchlist", { symbol: displaySymbol(sym) }));
+                      }}
+                      onAddSection={(title, targetSec, idx) => {
+                        watchlist.addSection(title, targetSec, idx);
+                        toast.success(t("watchlist.sectionAdded"));
+                      }}
+                      onDeleteSection={(secTitle) => {
+                        watchlist.deleteSection(secTitle);
+                        toast(t("watchlist.sectionDeleted", { title: secTitle }));
+                      }}
+                      onRenameSection={(oldTitle, newTitle) => {
+                        watchlist.renameSection(oldTitle, newTitle);
+                        toast.success(t("watchlist.sectionRenamed"));
+                      }}
+                      allLists={watchlist.lists}
+                      showExtHours={watchlist.showExtHours}
+                      onToggleExtHours={watchlist.toggleExtHours}
+                      fontSize={fontSize}
+                    />
+                  ) : rail === "news" ? (
+                    <NewsPanel currentSymbol={symbol} fontSize={fontSize} />
+                  ) : rail === "calendar" ? (
+                    <CalendarPanel fontSize={fontSize} />
+                  ) : (
+                    <AlertsPanel
+                      fontSize={fontSize}
+                      alerts={alerts}
+                      quotes={quotes}
+                      onSelect={handleSelectAlert}
+                      onRemove={removeAlert}
+                      onReset={resetAlert}
+                      onAdd={() => {
+                        setEditAlertItem(null);
+                        setAlertOpen(true);
+                      }}
+                      onEdit={(item) => {
+                        setEditAlertItem(item);
+                        setAlertOpen(true);
+                      }}
+                    />
+                  )}
+                </div>
+
+                {/* Panel Resizer Handle */}
+                <div
+                  data-testid="sidebar-bottom-resizer"
+                  onMouseDown={handleResizeBottomMouseDown}
+                  className="h-2 bg-[#2a2e39] hover:bg-[#2962ff] cursor-ns-resize transition-colors relative shrink-0 group flex items-center justify-center border-t border-b border-[#1e222d]"
+                  title={t("chart.dragResizeBottom")}
+                >
+                  <div className="w-8 h-1 rounded-full bg-[#50535e] group-hover:bg-white transition-colors" />
+                  <div className="absolute inset-x-0 -top-1 -bottom-1 cursor-ns-resize" />
+                </div>
+
+                {/* Bottom Symbol Details & News Panel */}
+                <div
+                  style={{ height: `${bottomHeight}px` }}
+                  className="shrink-0 overflow-y-auto tv-scroll bg-background"
+                >
+                  <SymbolDetails symbol={symbol} quote={quotes[symbol]} showExtHours={watchlist.showExtHours} />
+                  <SymbolNews symbol={symbol} fontSize={fontSize} />
+                </div>
+              </aside>
+            )}
+            <RightRail
+              active={rail}
+              onSelect={(id) => setRail((prev) => (prev === id ? null : id))}
+              badges={{ alerts: triggeredCount }}
+              onOpenAuth={() => setAuthOpen(true)}
+              theme={theme}
+              onToggleTheme={toggleTheme}
+              fontSize={fontSize}
+              onFontSizeChange={setFontSize}
+              subStatus={subStatus}
+              onOpenPaywall={() => setPaywallManualOpen(true)}
+              onCheckStatus={fetchStatus}
+              onCancelSubscription={cancelSubscription}
+              onReactivateSubscription={reactivateSubscription}
+            />
+          </div>
+        </>
+      )}
+
+      {/* Shared Modals */}
+      <AuthDialog open={authOpen} onOpenChange={setAuthOpen} message={authMessage} />
+      <ListNameDialog open={!!listDialog} onOpenChange={(o) => !o && setListDialog(null)} mode={listDialog} list={watchlist.active} onSubmit={onListSubmit} />
+      <AlertDialog
+        open={alertOpen}
+        onOpenChange={(o) => {
+          setAlertOpen(o);
+          if (!o) setEditAlertItem(null);
+        }}
+        symbol={symbol}
+        currentPrice={quotes[symbol]?.price}
+        initialPrice={alertInitialPrice}
+        paneKind={alertTargetPane}
+        editAlert={editAlertItem}
+        onCreate={handleCreateAlert}
+        onUpdate={handleUpdateAlert}
+        user={user}
+        onRequireAuth={requireAuth}
+      />
+      <SymbolSearch
+        open={searchOpen}
+        onOpenChange={(open) => {
+          setSearchOpen(open);
+          if (!open) {
+            setTargetSection(null);
+          }
+        }}
+        onSelect={setSymbol}
+        onAdd={addToWatchlist}
+        has={watchlist.has}
+      />
+      {settingsId && (
+        <IndicatorSettingsDialog
+          id={settingsId}
+          params={params}
+          onApply={(updated) => {
+            setStoredParams(updated);
+            toast.success(t("indicators.updatedToast"));
+          }}
+          onClose={() => setSettingsId(null)}
+        />
+      )}
+      <PaywallModal
+        open={showPaywall || paywallManualOpen}
+        subStatus={subStatus}
+        offerings={offerings}
+        onSync={syncRevenueCat}
+        onClose={() => setPaywallManualOpen(false)}
+      />
+
+      {/* Workspace Menu Popover & Dialogs */}
+      <WorkspaceMenuPopover
+        open={workspaceMenuOpen}
+        onClose={() => setWorkspaceMenuOpen(false)}
+        workspaces={workspaces}
+        activeWorkspaceId={activeWorkspaceId}
+        onSelectWorkspace={handleSelectWorkspace}
+        onNewWorkspace={handleRequestNewWorkspace}
+        onSaveAsWorkspace={handleRequestSaveAsWorkspace}
+        onRenameWorkspace={handleRenameWorkspace}
+        onDeleteWorkspace={handleRequestDeleteWorkspace}
+        user={user}
+        anchorEl={workspaceMenuAnchor}
+      />
+      <NewWorkspaceDialog
+        open={newWorkspaceDialogOpen}
+        onOpenChange={setNewWorkspaceDialogOpen}
+        onCreate={handleCreateWorkspace}
+      />
+      <SaveAsWorkspaceDialog
+        open={saveAsDialogOpen}
+        onOpenChange={setSaveAsDialogOpen}
+        currentName={currentWorkspace?.name || "Default"}
+        onSaveAs={handleSaveAsWorkspace}
+      />
+      <DeleteWorkspaceDialog
+        open={!!deleteWorkspaceTarget}
+        onOpenChange={(open) => !open && setDeleteWorkspaceTarget(null)}
+        workspace={deleteWorkspaceTarget}
+        isActive={deleteWorkspaceTarget?.id === activeWorkspaceId}
+        onConfirm={handleConfirmDeleteWorkspace}
+      />
+      {/* Mobile News Detail Bottom Sheet */}
+      <MobileNewsSheet
+        item={selectedMobileNews}
+        fontSize={fontSize}
+        open={Boolean(selectedMobileNews)}
+        onOpenChange={(isOpen) => {
+          if (!isOpen) setSelectedMobileNews(null);
+        }}
+        onSelectSymbol={(sym) => {
+          setSymbol(sym);
+          setSelectedMobileNews(null);
+        }}
+      />
+    </div>
+  );
+}

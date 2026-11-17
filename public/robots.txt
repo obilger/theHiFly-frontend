@@ -1,0 +1,71 @@
+# robots.txt for theHiFly
+# https://thehifly.com
+
+User-agent: *
+Allow: /
+Allow: /pricing/
+Allow: /support/
+Allow: /privacy/
+Allow: /terms/
+Allow: /chart/
+Allow: /marketing
+Allow: /pricing
+Allow: /support
+Allow: /privacy
+Allow: /terms
+Allow: /chart
+Allow: /app
+
+# AI Search & Large Language Model Crawlers
+User-agent: GPTBot
+Allow: /
+Allow: /pricing/
+Allow: /support/
+Allow: /privacy/
+Allow: /terms/
+Allow: /pricing
+Allow: /marketing
+Allow: /support
+Allow: /privacy
+Allow: /terms
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+Allow: /pricing/
+Allow: /support/
+Allow: /privacy/
+Allow: /terms/
+Allow: /pricing
+Allow: /marketing
+Allow: /support
+Allow: /privacy
+Allow: /terms
+
+User-agent: ClaudeBot
+Allow: /
+Allow: /pricing/
+Allow: /support/
+Allow: /privacy/
+Allow: /terms/
+Allow: /pricing
+Allow: /marketing
+Allow: /support
+Allow: /privacy
+Allow: /terms
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: Applebot-Extended
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
+# Disallow private user/api routes
+Disallow: /api/
+
+Sitemap: https://thehifly.com/sitemap.xml

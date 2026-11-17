@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <link rel="icon" href="%PUBLIC_URL%/favicon.ico" />
+        <link rel="icon" type="image/png" sizes="32x32" href="%PUBLIC_URL%/favicon-32x32.png" />
+        <link rel="icon" type="image/png" sizes="16x16" href="%PUBLIC_URL%/favicon-16x16.png" />
+        <link rel="apple-touch-icon" sizes="180x180" href="%PUBLIC_URL%/apple-touch-icon.png" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="theme-color" content="#131722" />
+
+        <!-- Primary Meta Tags -->
+        <title>theHiFly — Advanced Financial Charts & Real-Time Market Analytics</title>
+        <meta name="title" content="theHiFly — Advanced Financial Charts & Real-Time Market Analytics" />
+        <meta name="description" content="Empower your trading with institutional-grade financial charts, custom PineScript indicators, real-time market quotes, live economic calendar, and multi-asset watchlists." />
+        <meta name="keywords" content="trading charts, financial markets, technical analysis, PineScript, stock charts, crypto charting, forex analysis, economic calendar, real-time market data, theHiFly" />
+        <meta name="author" content="theHiFly" />
+        <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+        <link rel="canonical" href="https://thehifly.com/" />
+
+        <!-- Open Graph / Facebook -->
+        <meta property="og:type" content="website" />
+        <meta property="og:url" content="https://thehifly.com/" />
+        <meta property="og:site_name" content="theHiFly" />
+        <meta property="og:title" content="theHiFly — Advanced Financial Charts & Real-Time Market Analytics" />
+        <meta property="og:description" content="Institutional-grade financial charting platform. High-performance charts, custom PineScript execution, multi-device sync, and real-time market intelligence." />
+        <meta property="og:image" content="https://thehifly.com/terminal-preview.png" />
+        <meta property="og:image:alt" content="theHiFly Advanced Trading Terminal Preview" />
+
+        <!-- Twitter / X -->
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:url" content="https://thehifly.com/" />
+        <meta name="twitter:title" content="theHiFly — Advanced Financial Charts & Real-Time Market Analytics" />
+        <meta name="twitter:description" content="Institutional-grade financial charting platform. High-performance charts, custom PineScript execution, multi-device sync, and real-time market intelligence." />
+        <meta name="twitter:image" content="https://thehifly.com/terminal-preview.png" />
+
+        <!-- Fonts & Preconnect -->
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+        <!-- Schema.org JSON-LD Structured Data for Search Engines & AI Assistants -->
+        <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "Organization",
+              "@id": "https://thehifly.com/#organization",
+              "name": "theHiFly",
+              "url": "https://thehifly.com/",
+              "logo": {
+                "@type": "ImageObject",
+                "url": "https://thehifly.com/favicon.png",
+                "width": 512,
+                "height": 512
+              },
+              "contactPoint": {
+                "@type": "ContactPoint",
+                "contactType": "customer support",
+                "url": "https://thehifly.com/support/"
+              }
+            },
+            {
+              "@type": "WebSite",
+              "@id": "https://thehifly.com/#website",
+              "url": "https://thehifly.com/",
+              "name": "theHiFly",
+              "description": "Institutional-grade financial charts and real-time market analytics platform.",
+              "publisher": {
+                "@id": "https://thehifly.com/#organization"
+              }
+            },
+            {
+              "@type": "SoftwareApplication",
+              "@id": "https://thehifly.com/#application",
+              "name": "theHiFly Trading Platform",
+              "operatingSystem": "Web, iOS, Android, macOS, Windows",
+              "applicationCategory": "FinanceApplication",
+              "offers": {
+                "@type": "AggregateOffer",
+                "priceCurrency": "EUR",
+                "lowPrice": "1.67",
+                "highPrice": "1.99",
+                "offerCount": 2,
+                "offers": [
+                  {
+                    "@type": "Offer",
+                    "name": "theHiFly Pro Annual",
+                    "price": "19.99",
+                    "priceCurrency": "EUR",
+                    "priceValidUntil": "2026-12-31",
+                    "url": "https://thehifly.com/pricing/"
+                  },
+                  {
+                    "@type": "Offer",
+                    "name": "theHiFly Pro Monthly",
+                    "price": "1.99",
+                    "priceCurrency": "EUR",
+                    "priceValidUntil": "2026-12-31",
+                    "url": "https://thehifly.com/pricing/"
+                  }
+                ]
+              },
+              "featureList": [
+                "Advanced candlestick charting with 100+ technical indicators",
+                "PineScript editor and custom community indicators",
+                "Real-time multi-asset watchlists and extended trading sessions",
+                "Price crossing alerts with instant in-app and email triggers",
+                "Live macroeconomic calendar with currency and impact filtering",
+                "Aggregated financial news feed with multi-market regional routing",
+                "Seamless cross-platform synchronization between Web and Mobile"
+              ],
+              "screenshot": "https://thehifly.com/terminal-preview.png"
+            }
+          ]
+        }
+        </script>
+
+        <script>
+        (function() {
+          function isResizeObserverErr(msg) {
+            return typeof msg === "string" && (
+              msg.indexOf("ResizeObserver loop completed with undelivered notifications") !== -1 ||
+              msg.indexOf("ResizeObserver loop limit exceeded") !== -1
+            );
+          }
+          window.addEventListener("error", function(e) {
+            var msg = e && (e.message || (e.error && e.error.message));
+            if (isResizeObserverErr(msg)) {
+              e.stopImmediatePropagation();
+              e.preventDefault();
+              return;
+            }
+            if (e && e.error instanceof DOMException && e.error.name === "DataCloneError" && e.message && e.message.indexOf("PerformanceServerTiming") !== -1) {
+              e.stopImmediatePropagation();
+              e.preventDefault();
+            }
+          }, true);
+          window.addEventListener("unhandledrejection", function(e) {
+            var reason = e && (e.reason && e.reason.message ? e.reason.message : (typeof e.reason === "string" ? e.reason : ""));
+            if (isResizeObserverErr(reason)) {
+              e.stopImmediatePropagation();
+              e.preventDefault();
+            }
+          }, true);
+        })();
+        </script>
+    </head>
+    <body>
+        <noscript>You need to enable JavaScript to run this app.</noscript>
+        <div id="root"></div>
+    </body>
+</html>

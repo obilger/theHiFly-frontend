@@ -1,0 +1,37 @@
+# theHiFly
+
+> theHiFly is an institutional-grade financial charting and real-time market analytics platform for traders and investors.
+
+## Overview
+
+theHiFly provides high-performance charting tools, custom script execution, real-time market data, and portfolio tracking across equities, cryptocurrencies, and forex markets.
+
+- **Website**: https://thehifly.com/
+- **Trading Terminal**: https://thehifly.com/chart/
+- **Pricing & Plans**: https://thehifly.com/pricing/
+- **Support**: https://thehifly.com/support/
+- **Privacy Policy**: https://thehifly.com/privacy/
+- **Terms of Service**: https://thehifly.com/terms/
+
+## Core Capabilities
+
+- **Advanced Candlestick Charting**: Multiple chart styles (Candles, Heikin Ashi, Line, Area), timeframes from 1-minute to monthly, log scale, and autofit.
+- **Custom PineScript Engine**: Create, compile, backtest, and run custom technical indicators in dedicated panes or directly on the price chart.
+- **Community Indicator Library**: Instant access to built-in indicators and shared community Pine scripts with rich documentation.
+- **Multi-Asset Watchlists**: Real-time quotes, market state detection (regular, pre-market, post-market, closed), and customizable extended hours (`Ext %`).
+- **Interactive Price Alerts**: Set crossing up / crossing down price alerts with instant visual and audio notifications.
+- **Live Economic Calendar**: Track major macroeconomic announcements worldwide filtered by currency, impact level (High, Medium, Low), and timeframe.
+- **Aggregated Financial News**: Real-time multi-source financial RSS news feeds with regional ticker routing.
+- **Cross-Platform Parity**: Identical feature set across Desktop Web and Mobile iOS / Android (via Expo Go & EAS).
+
+## Subscription & Pricing
+
+- **Free Trial**: Instant complimentary trial for newly registered users with full Pro features and no credit card required.
+- **theHiFly Pro Monthly**: 1.99 € / month (cancel anytime).
+- **theHiFly Pro Annual**: 19.99 € / year (~1.67 € / month, saving 16%).
+- **Subscription Guarantees**: 30-day money-back guarantee, secure billing via RevenueCat.
+
+## Contact & Compliance
+
+- **Support Inquiries**: https://thehifly.com/support/
+- **Legal Compliance**: European GDPR-compliant data processing, strict non-financial advice disclaimers.
