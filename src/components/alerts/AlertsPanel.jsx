@@ -89,7 +89,7 @@ const AlertRow = ({ alert, quote, onSelect, onRemove, onReset, onEdit }) => {
   );
 };
 
-export const AlertsPanel = ({ alerts, quotes, onSelect, onRemove, onReset, onAdd, onEdit, fontSize = "14" }) => {
+export const AlertsPanel = ({ alerts, quotes, onSelect, onRemove, onReset, onAdd, onEdit, fontSize = "14", mobileBottomNavClearance = false }) => {
   const { t } = useTranslation();
   const active = alerts.filter((a) => a.status === "active");
   const triggered = alerts.filter((a) => a.status === "triggered");
@@ -101,7 +101,7 @@ export const AlertsPanel = ({ alerts, quotes, onSelect, onRemove, onReset, onAdd
           <Plus size={16} />
         </button>
       </div>
-      <div className="flex-1 overflow-y-auto tv-scroll">
+      <div className={`flex-1 overflow-y-auto tv-scroll ${mobileBottomNavClearance ? "pb-[calc(132px+env(safe-area-inset-bottom,0px))]" : ""}`}>
         {!alerts.length && (
           <div className="p-6 text-center text-[12px] text-muted-foreground" data-testid="alerts-empty">
             {t("alerts.noAlerts")}

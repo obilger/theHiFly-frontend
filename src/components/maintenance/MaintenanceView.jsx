@@ -1,3 +1,4 @@
+import { BACKEND_URL } from "@/lib/backendUrl";
 import React, { useState, useEffect } from "react";
 import { Wrench, RefreshCw } from "lucide-react";
 import { useTranslation } from "@/i18n/LanguageContext";
@@ -47,7 +48,7 @@ export default function MaintenanceView({ onCheckAvailability, maintenanceUntil 
       if (onCheckAvailability) {
         await onCheckAvailability();
       } else {
-        const res = await axios.get(`${process.env.REACT_APP_BACKEND_URL}/api/auth/config`);
+        const res = await axios.get(`${BACKEND_URL}/api/auth/config`);
         if (!res.data.maintenance_enabled) {
           window.location.reload();
         }

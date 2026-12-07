@@ -1,5 +1,6 @@
 // craco.config.js
 const path = require("path");
+require("dotenv").config({ path: path.resolve(__dirname, ".env.development.local") });
 require("dotenv").config();
 
 const config = {
@@ -22,6 +23,17 @@ function makeDevServerV5Compatible(devServerConfig) {
       : https
         ? "https"
         : "http";
+  // Keep browser API requests on the frontend origin. This prevents mixed-content
+  // failures when the dev server runs with the local mkcert HTTPS certificate.
+  compatibleConfig.proxy = [
+    {
+      context: ["/api"],
+      target: process.env.REACT_APP_BACKEND_URL || "http://localhost:8000",
+      changeOrigin: true,
+      ws: true,
+    },
+  ];
+
   compatibleConfig.headers = {
     ...compatibleConfig.headers,
     "Cross-Origin-Resource-Policy": "same-origin",
@@ -114,9 +126,13 @@ webpackConfig.devServer = (devServerConfig) =>
 
 webpackConfig.jest = {
   configure: (jestConfig) => {
+    // Jest 27 cannot resolve this package export. Use its CommonJS target.
+    const routerManifest = require.resolve("react-router/package.json");
+    const routerDom = require(routerManifest).exports["./dom"].default.default;
     jestConfig.moduleNameMapper = {
       ...jestConfig.moduleNameMapper,
       "^@/(.*)$": "<rootDir>/src/$1",
+      "^react-router/dom$": path.resolve(path.dirname(routerManifest), routerDom),
     };
     return jestConfig;
   },

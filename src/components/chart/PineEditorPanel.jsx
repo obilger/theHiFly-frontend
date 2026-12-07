@@ -1,3 +1,4 @@
+import { BACKEND_URL } from "@/lib/backendUrl";
 import { useTranslation } from "../../i18n/LanguageContext";
 import { useEffect, useState } from "react";
 import axios from "axios";
@@ -71,7 +72,7 @@ export const PineEditorPanel = ({
   // Load saved PineScript library for logged in user and community scripts
   useEffect(() => {
     axios
-      .get(`${process.env.REACT_APP_BACKEND_URL}/api/user/community-pinescripts`)
+      .get(`${BACKEND_URL}/api/user/community-pinescripts`)
       .then((res) => setCommunityScripts(res.data?.scripts || []))
       .catch(() => {});
 
@@ -80,7 +81,7 @@ export const PineEditorPanel = ({
       return;
     }
     axios
-      .get(`${process.env.REACT_APP_BACKEND_URL}/api/user/pinescripts`)
+      .get(`${BACKEND_URL}/api/user/pinescripts`)
       .then((res) => setSavedScripts(res.data?.scripts || []))
       .catch(() => {});
   }, [user]);
@@ -135,7 +136,7 @@ export const PineEditorPanel = ({
     }
     setSavingScript(true);
     try {
-      const res = await axios.post(`${process.env.REACT_APP_BACKEND_URL}/api/user/pinescripts`, {
+      const res = await axios.post(`${BACKEND_URL}/api/user/pinescripts`, {
         title: scriptTitle,
         code,
         description: scriptDesc,
@@ -155,7 +156,7 @@ export const PineEditorPanel = ({
   const handleDeleteScript = async (id, e) => {
     e.stopPropagation();
     try {
-      await axios.delete(`${process.env.REACT_APP_BACKEND_URL}/api/user/pinescripts/${id}`);
+      await axios.delete(`${BACKEND_URL}/api/user/pinescripts/${id}`);
       setSavedScripts((prev) => prev.filter((s) => s.id !== id));
       toast.success("Script removed from your library");
     } catch (_) {

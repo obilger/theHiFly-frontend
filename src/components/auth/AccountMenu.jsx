@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Edit2, Check, X, LogIn, LogOut, Moon, ShieldCheck, Sun, Type, UserRound, Zap, AlertCircle } from "lucide-react";
+import { Edit2, Check, X, LogIn, LogOut, Moon, Sun, Type, UserRound, Zap, AlertCircle } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import pkg from "../../../package.json";
 import {
@@ -11,7 +11,6 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { useAuth, formatApiError } from "@/hooks/useAuth";
-import { ADMIN_PATH } from "@/lib/adminPath";
 import { useTranslation } from "@/i18n/LanguageContext";
 import { toast } from "sonner";
 
@@ -426,15 +425,6 @@ export const AccountMenu = ({
               ))}
             </select>
           </div>
-        )}
-
-        {user && user.is_admin && (
-          <>
-            <DropdownMenuSeparator className="bg-border" />
-            <DropdownMenuItem data-testid="account-admin-link" onSelect={() => { window.location.href = `/${ADMIN_PATH}`; }} className="flex items-center gap-2 text-[13px] cursor-pointer focus:bg-muted focus:text-foreground">
-              <ShieldCheck size={14} /> {t("auth.admin")}
-            </DropdownMenuItem>
-          </>
         )}
 
         {user && (

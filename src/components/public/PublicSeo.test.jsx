@@ -6,7 +6,7 @@ import PublicSeo from "./PublicSeo";
 
 jest.mock("react-router-dom", () => ({
   useLocation: () => ({ pathname: "/privacy/" }),
-}), { virtual: true });
+}));
 
 jest.mock("@/i18n/LanguageContext", () => ({
   useTranslation: () => ({

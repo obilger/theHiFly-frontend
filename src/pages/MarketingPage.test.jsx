@@ -15,8 +15,7 @@ jest.mock(
     ),
     useLocation: () => ({ pathname: "/", search: "" }),
     useSearchParams: () => [new URLSearchParams(""), jest.fn()],
-  }),
-  { virtual: true }
+  })
 );
 
 jest.mock("@/hooks/useAuth", () => ({

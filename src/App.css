@@ -46,3 +46,20 @@ body {
 [data-font-scale] [class~="text-sm"] { font-size: calc(14px * var(--font-scale)) !important; }
 [data-font-scale] [class~="text-[16px]"] { font-size: calc(16px * var(--font-scale)) !important; }
 [data-font-scale] [class~="text-base"] { font-size: calc(16px * var(--font-scale)) !important; }
+
+
+/* Keep native scrolling while hiding the visual scrollbar in the mobile watchlist. */
+.watchlist-no-scrollbar {
+    /* Keep vertical scrolling native on iOS while row handlers manage horizontal swipes. */
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: none;
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+}
+
+.watchlist-no-scrollbar::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+}

@@ -1,3 +1,4 @@
+import { BACKEND_URL } from "@/lib/backendUrl";
 import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Loader2 } from "lucide-react";
@@ -20,7 +21,7 @@ export const AuthVerifyCallback = () => {
       return;
     }
 
-    const backendUrl = process.env.REACT_APP_BACKEND_URL || "http://localhost:8000";
+    const backendUrl = BACKEND_URL;
 
     axios
       .get(`${backendUrl}/api/auth/verify-email?token=${encodeURIComponent(token)}`, {

@@ -11,7 +11,7 @@ jest.mock("react-router-dom", () => ({
   Link: ({ to, children, ...props }) => <a href={to} {...props}>{children}</a>,
   useLocation: () => ({ pathname: "/", search: mockSearch }),
   useSearchParams: () => [new URLSearchParams(mockSearch), mockSetSearchParams],
-}), { virtual: true });
+}));
 
 jest.mock("sonner", () => ({
   toast: {
@@ -41,6 +41,15 @@ jest.mock("@/i18n/LanguageContext", () => ({
 
 import PublicLayout from "@/components/public/PublicLayout";
 
+function expectVerificationParamRemoved() {
+  expect(mockSetSearchParams).toHaveBeenCalled();
+  const [params, options] = mockSetSearchParams.mock.lastCall;
+  expect(params).toBeInstanceOf(URLSearchParams);
+  expect(params.has("verified")).toBe(false);
+  expect(Array.from(params.entries())).toEqual([["lang", "fr"], ["source", "email"]]);
+  expect(options).toEqual({ replace: true });
+}
+
 describe("PublicLayout ?verified=... handling", () => {
   let container = null;
   let root = null;
@@ -62,7 +71,7 @@ describe("PublicLayout ?verified=... handling", () => {
   });
 
   test("shows success toast, opens AuthDialog, and resets params when verified=1 is present in URL", async () => {
-    mockSearch = "?verified=1";
+    mockSearch = "?verified=1&lang=fr&source=email";
     await act(async () => {
       root.render(
         <PublicLayout>
@@ -74,11 +83,11 @@ describe("PublicLayout ?verified=... handling", () => {
     expect(toast.success).toHaveBeenCalledWith("auth.emailConfirmedCanLogin");
     const authDialog = container.querySelector('[data-testid="auth-dialog-mock"]');
     expect(authDialog).not.toBeNull();
-    expect(mockSetSearchParams).toHaveBeenCalledWith({}, { replace: true });
+    expectVerificationParamRemoved();
   });
 
   test("shows error toast when verified=expired is present in URL", async () => {
-    mockSearch = "?verified=expired";
+    mockSearch = "?verified=expired&lang=fr&source=email";
     await act(async () => {
       root.render(
         <PublicLayout>
@@ -88,11 +97,12 @@ describe("PublicLayout ?verified=... handling", () => {
     });
 
     expect(toast.error).toHaveBeenCalledWith("chart.linkExpired");
-    expect(mockSetSearchParams).toHaveBeenCalledWith({}, { replace: true });
+    expect(container.querySelector('[data-testid="auth-dialog-mock"]')).toBeNull();
+    expectVerificationParamRemoved();
   });
 
   test("shows error toast when verified=invalid is present in URL", async () => {
-    mockSearch = "?verified=invalid";
+    mockSearch = "?verified=invalid&lang=fr&source=email";
     await act(async () => {
       root.render(
         <PublicLayout>
@@ -102,7 +112,8 @@ describe("PublicLayout ?verified=... handling", () => {
     });
 
     expect(toast.error).toHaveBeenCalledWith("chart.linkInvalid");
-    expect(mockSetSearchParams).toHaveBeenCalledWith({}, { replace: true });
+    expect(container.querySelector('[data-testid="auth-dialog-mock"]')).toBeNull();
+    expectVerificationParamRemoved();
   });
 
   test("renders footer with legal notices and privacy links", async () => {

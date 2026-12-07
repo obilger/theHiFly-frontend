@@ -28,30 +28,43 @@ describe("MobileTopBar", () => {
     container.remove();
   });
 
-  it("renders chart settings button when onOpenChartSettings is provided", () => {
-    const handleOpenSettings = jest.fn();
+  it("opens the profile from the chart tab", () => {
+    const onOpenProfile = jest.fn();
+    act(() => {
+      root.render(
+        <LanguageProvider>
+          <MobileTopBar activeTab="chart" onOpenProfile={onOpenProfile} />
+        </LanguageProvider>
+      );
+    });
+
+    const profileButton = container.querySelector('[data-testid="mobile-profile-button"]');
+    expect(profileButton).not.toBeNull();
+    expect(profileButton.getAttribute("aria-label")).toBe(translations.en.auth.profile);
+
+    act(() => {
+      profileButton.click();
+    });
+    expect(onOpenProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the authenticated user's initial instead of the profile icon", () => {
     act(() => {
       root.render(
         <LanguageProvider>
           <MobileTopBar
             symbol="BTC-USD"
             theme="dark"
+            user={{ name: "Olivier", email: "olivier@example.com" }}
             onOpenSearch={jest.fn()}
             onToggleTheme={jest.fn()}
-            onOpenChartSettings={handleOpenSettings}
+            onOpenProfile={jest.fn()}
           />
         </LanguageProvider>
       );
     });
 
-    const settingsBtn = container.querySelector('[data-testid="mobile-chart-settings-button"]');
-    expect(settingsBtn).not.toBeNull();
-    expect(settingsBtn.getAttribute("title")).toBe("Chart settings");
-
-    act(() => {
-      settingsBtn.click();
-    });
-    expect(handleOpenSettings).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[data-testid="mobile-profile-initial"]')?.textContent).toBe("O");
   });
 
   it("has translations for chartSettings in all supported languages", () => {

@@ -1,3 +1,4 @@
+import { BACKEND_URL } from "@/lib/backendUrl";
 import { memo, useEffect, useRef, useState, useCallback, useImperativeHandle, forwardRef } from "react";
 import { VelaWorkspace } from "@luxalgo/vela/workspace";
 import { BinanceProvider } from "@luxalgo/vela/providers/binance";
@@ -160,8 +161,8 @@ export const MainChart = memo(forwardRef(({
   onSaveWorkspace,
   currentWorkspaceName = "Default",
   onOpenWorkspaceMenu,
+  onOpenSymbolSearch,
   isPineEditorOpen,
-  onTogglePineEditor,
   onOpenAlert,
   alerts = [],
   flashedAlert,
@@ -176,9 +177,21 @@ export const MainChart = memo(forwardRef(({
   storedParams,
   onPineScriptRemoved,
   canUsePineScript = true,
+  isMobile = false,
+  knownSymbols = [],
 }, ref) => {
   const containerRef = useRef(null);
+
+  // Vela renders desktop dropdowns in a body-level portal. Mark only the
+  // desktop chart session so its menu popper can be layered above the canvas.
+  // Mobile keeps its existing Vela layers and pointer behavior untouched.
+  useEffect(() => {
+    if (isMobile || typeof document === "undefined") return undefined;
+    document.body.classList.add("vela-desktop-chart-ui");
+    return () => document.body.classList.remove("vela-desktop-chart-ui");
+  }, [isMobile]);
   const workspaceRef = useRef(null);
+  const yahooProviderRef = useRef(null);
   const lastPineRunIdRef = useRef(null);
   const restoredPineScriptIdsRef = useRef(new Set());
   const pineScriptHandlesRef = useRef(new Map());
@@ -231,11 +244,11 @@ export const MainChart = memo(forwardRef(({
   const openWorkspaceMenuRef = useRef(onOpenWorkspaceMenu);
   openWorkspaceMenuRef.current = onOpenWorkspaceMenu;
 
-  const togglePineEditorRef = useRef(onTogglePineEditor);
-  togglePineEditorRef.current = onTogglePineEditor;
-
   const openAlertRef = useRef(onOpenAlert);
   openAlertRef.current = onOpenAlert;
+
+  const openSymbolSearchRef = useRef(onOpenSymbolSearch);
+  openSymbolSearchRef.current = onOpenSymbolSearch;
 
   const symbolRef = useRef(symbol);
   symbolRef.current = symbol;
@@ -284,7 +297,9 @@ export const MainChart = memo(forwardRef(({
 
   // Register widget actions inside Vela Workspace (topbar and right-click body context menu)
   useEffect(() => {
-    const unregisterSave = registerWidgetAction({
+    // The mobile top bar owns workspace management; do not expose the
+    // workspace-name/save action in the chart's three-dot menu.
+    const unregisterSave = isMobile ? null : registerWidgetAction({
       id: "vela-save-workspace",
       label: currentWorkspaceName || "Default",
       target: "topbar",
@@ -295,7 +310,9 @@ export const MainChart = memo(forwardRef(({
       },
     });
 
-    const unregisterWorkspaceMenuTrigger = registerWidgetAction({
+    // Mobile has its own workspace selector in MobileTopBar; keep the Vela
+    // workspace action only on desktop to avoid duplicating it in the 3-dot menu.
+    const unregisterWorkspaceMenuTrigger = isMobile ? null : registerWidgetAction({
       id: "vela-workspace-menu-trigger",
       label: "▼",
       target: "topbar",
@@ -307,6 +324,30 @@ export const MainChart = memo(forwardRef(({
         openWorkspaceMenuRef.current?.(triggerBtn);
       },
     });
+
+    // Keep Vela's native symbol control in its original top-left position and
+    // appearance, but route its click to TradingCharts' shared Yahoo search.
+    // Capture the click before Vela's own handler (which opens its native picker).
+    const handleNativeSymbolClick = (event) => {
+      const control = event.target?.closest?.("button, [role='button']");
+      if (!control || !containerRef.current?.contains(control)) return;
+
+      const label = (control.textContent || "").replaceAll(" ", "").toUpperCase();
+      const current = [
+        displaySymbol(symbolRef.current),
+        symbolRef.current,
+        formatVelaSymbol(symbolRef.current),
+      ].filter(Boolean).map((value) => String(value).replaceAll(" ", "").toUpperCase());
+      const isSymbolControl = current.some((value) => value && label.startsWith(value));
+      if (!isSymbolControl) return;
+
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation?.();
+      openSymbolSearchRef.current?.();
+    };
+    const chartContainer = containerRef.current;
+    chartContainer?.addEventListener("click", handleNativeSymbolClick, true);
 
     const unregisterAddAlertContext = registerWidgetAction({
       id: "vela-context-add-alert",
@@ -332,10 +373,11 @@ export const MainChart = memo(forwardRef(({
       try {
         unregisterSave?.();
         unregisterWorkspaceMenuTrigger?.();
+        chartContainer?.removeEventListener("click", handleNativeSymbolClick, true);
         unregisterAddAlertContext?.();
       } catch (_) {}
     };
-  }, [symbol, currentWorkspaceName]);
+  }, [symbol, currentWorkspaceName, isMobile]);
 
   // Initialize VelaWorkspace once on mount
   useEffect(() => {
@@ -359,11 +401,13 @@ export const MainChart = memo(forwardRef(({
     try {
       el.innerHTML = "";
 
+      const yahooProvider = new YahooFinanceProvider(knownSymbols);
+      yahooProviderRef.current = yahooProvider;
       const workspace = new VelaWorkspace(el, {
         layout: false,
         drawingToolbar: true,
         topbar: {
-          left: ["symbol", "timeframes", "style", "layout", "indicators", "actions", "undo-redo"],
+          left: ["timeframes", "style", "layout", "indicators", "actions", "undo-redo"],
           right: ["actions", "panels", "screenshot"],
         },
         bottombar: true,
@@ -374,7 +418,7 @@ export const MainChart = memo(forwardRef(({
         providers: {
           binance: () => new BinanceProvider(),
           coinbase: () => new CoinbaseProvider(),
-          yahoo: () => new YahooFinanceProvider(),
+          yahoo: () => yahooProvider,
         },
         persist: false,
       });
@@ -452,6 +496,12 @@ export const MainChart = memo(forwardRef(({
         try {
           const safeState = normalizeVelaState(velaState, symbolRef.current);
           workspace.applyState(safeState);
+          // A saved Vela workspace also contains its market symbol. In the mobile
+          // app, workspace switching must preserve the symbol selected in the chart.
+          if (isMobile) {
+            const cell = workspace.cells?.()[0];
+            cell?.setSymbol?.(formatVelaSymbol(symbolRef.current || symbol));
+          }
         } catch (_) {}
       }
 
@@ -545,6 +595,20 @@ export const MainChart = memo(forwardRef(({
     };
   }, []);
 
+  // Keep Vela's listing-prefix index in sync with the active symbol. Re-registering
+  // rebuilds only the provider index; it does not recreate the workspace/WebGL chart.
+  const knownSymbolsKey = Array.isArray(knownSymbols) ? knownSymbols.join("\\0") : "";
+  useEffect(() => {
+    const provider = yahooProviderRef.current;
+    if (!provider?.setSymbols || !provider.setSymbols(knownSymbols)) return;
+    const chart = workspaceRef.current?.cells?.()[0]?.chart;
+    try {
+      chart?.data?.registerProvider?.("yahoo", provider);
+    } catch (error) {
+      console.warn("Failed to refresh Yahoo listing metadata in Vela:", error);
+    }
+  }, [knownSymbolsKey]);
+
   // Initialize or update baseline state snapshot after workspace / state settles
   useEffect(() => {
     if (!workspaceRef.current) return;
@@ -577,9 +641,16 @@ export const MainChart = memo(forwardRef(({
   useEffect(() => {
     if (!workspaceRef.current || !velaState) return;
     try {
+      const workspace = workspaceRef.current;
       const safeState = normalizeVelaState(velaState, symbolRef.current || symbol);
-      workspaceRef.current.applyState(safeState);
-      applyWorkspaceTheme(workspaceRef.current, theme);
+      workspace.applyState(safeState);
+      // Restore indicators/layout from the workspace without letting its saved
+      // market symbol replace the symbol currently selected in the mobile chart.
+      if (isMobile) {
+        const cell = workspace.cells?.()[0];
+        cell?.setSymbol?.(formatVelaSymbol(symbolRef.current || symbol));
+      }
+      applyWorkspaceTheme(workspace, theme);
     } catch (e) {
       console.warn("Failed to apply saved velaState to workspace:", e);
     }
@@ -645,7 +716,7 @@ export const MainChart = memo(forwardRef(({
     };
     const field = (label, value) => ({ type: "field", label, value: String(value ?? "N/A") });
 
-    fetch(`${process.env.REACT_APP_BACKEND_URL || "http://localhost:8000"}/api/market/corporate-events?symbol=${encodeURIComponent(ticker)}`, {
+    fetch(`${BACKEND_URL}/api/market/corporate-events?symbol=${encodeURIComponent(ticker)}`, {
       headers: { "X-Client-App": "thehifly-app" },
     })
       .then((response) => {
@@ -815,6 +886,23 @@ export const MainChart = memo(forwardRef(({
     if (!container) return;
 
     const updateDomButtons = () => {
+      // The chart symbol is no longer needed in the mobile toolbar: symbol
+      // selection is handled from the app's shared search entry points.
+      if (isMobile) {
+        const currentSymbols = [
+          displaySymbol(symbolRef.current),
+          symbolRef.current,
+          formatVelaSymbol(symbolRef.current),
+        ].filter(Boolean).map((value) => String(value).replaceAll(" ", "").toUpperCase());
+
+        container.querySelectorAll("button, [role='button']").forEach((control) => {
+          const label = (control.textContent || "").replaceAll(" ", "").toUpperCase();
+          if (currentSymbols.some((value) => value && label.startsWith(value))) {
+            control.style.display = "none";
+          }
+        });
+      }
+
       const buttons = container.querySelectorAll("button.vela-widget-action, button.vela-widget-action-left");
       let saveBtn = null;
       let menuBtn = null;
@@ -881,7 +969,7 @@ export const MainChart = memo(forwardRef(({
     observer.observe(container, { childList: true, subtree: true });
 
     return () => observer.disconnect();
-  }, [isDirty, currentWorkspaceName]);
+  }, [isDirty, currentWorkspaceName, isMobile, symbol]);
 
   return (
     <div className="relative w-full h-full min-h-[300px] flex-1 bg-background" data-testid="main-chart-container">

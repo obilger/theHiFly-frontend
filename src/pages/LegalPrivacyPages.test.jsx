@@ -11,7 +11,7 @@ jest.mock("react-router-dom", () => ({
   Link: ({ to, children, ...props }) => <a href={to} {...props}>{children}</a>,
   useLocation: () => ({ pathname: "/", search: "" }),
   useSearchParams: () => [new URLSearchParams(""), jest.fn()],
-}), { virtual: true });
+}));
 
 jest.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({

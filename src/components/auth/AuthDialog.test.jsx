@@ -1,8 +1,10 @@
 global.IS_REACT_ACT_ENVIRONMENT = true;
+let mockAuthUser = null;
+let mockLogin = jest.fn();
 
 jest.mock("react-router-dom", () => ({
   useLocation: () => ({ pathname: "/chart", search: "" }),
-}), { virtual: true });
+}));
 
 jest.mock("@/components/ui/dialog", () => ({
   Dialog: ({ open, children }) => open ? <div data-testid="dialog-root">{children}</div> : null,
@@ -19,7 +21,8 @@ jest.mock("@/components/ui/tabs", () => ({
 
 jest.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    login: jest.fn(),
+    user: mockAuthUser,
+    login: mockLogin,
     register: jest.fn(),
     resendVerification: jest.fn(),
     forgotPassword: jest.fn(),
@@ -62,6 +65,8 @@ describe("AuthDialog Password Visibility Toggle", () => {
   let root = null;
 
   beforeEach(() => {
+    mockAuthUser = null;
+    mockLogin.mockReset();
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -73,6 +78,25 @@ describe("AuthDialog Password Visibility Toggle", () => {
     });
     container.remove();
     container = null;
+  });
+
+  test("closes the dialog when the shared auth context receives a Google OAuth user", async () => {
+    const onOpenChange = jest.fn();
+    const onSuccess = jest.fn();
+    const props = { open: true, onOpenChange, onSuccess };
+
+    await act(async () => {
+      root.render(<AuthDialog {...props} />);
+    });
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    mockAuthUser = { user_id: "user-1", name: "Olivier", provider: "google" };
+    await act(async () => {
+      root.render(<AuthDialog {...props} />);
+    });
+
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(onSuccess).toHaveBeenCalledWith(mockAuthUser);
   });
 
   test("toggles password visibility between password and text in login/register view", async () => {
@@ -195,4 +219,42 @@ describe("AuthDialog Password Visibility Toggle", () => {
     expect(errorDiv.textContent).toContain("One uppercase letter");
     expect(errorDiv.textContent).toContain("One number");
   });
+  test("renders an untrusted pending email as text without interpreting HTML", async () => {
+    // Previous reset-password tests change the URL; keep this test on the login route.
+    delete window.location;
+    window.location = new URL("https://thehifly.com/chart");
+
+    const maliciousEmail = '<img src=x onerror="alert(1)">@example.com';
+    mockLogin.mockRejectedValue({
+      response: { data: { detail: "unconfirmed" } },
+    });
+
+    await act(async () => {
+      root.render(<AuthDialog open={true} onOpenChange={() => {}} />);
+    });
+
+    const emailInput = container.querySelector('[data-testid="auth-email-input"]');
+    const passwordInput = container.querySelector('[data-testid="auth-password-input"]');
+    const submitButton = container.querySelector('[data-testid="auth-submit-button"]');
+
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+      setter.call(emailInput, maliciousEmail);
+      emailInput.dispatchEvent(new Event("input", { bubbles: true }));
+      setter.call(passwordInput, "ValidPassword123");
+      passwordInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    await act(async () => {
+      submitButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    const pendingView = container.querySelector('[data-testid="verify-pending"]');
+    expect(pendingView).not.toBeNull();
+    expect(pendingView.querySelector("img")).toBeNull();
+    expect(pendingView.querySelector("script")).toBeNull();
+    expect(pendingView.querySelector("strong").textContent).toBe(maliciousEmail);
+    expect(pendingView.textContent).toContain(maliciousEmail);
+  });
+
 });

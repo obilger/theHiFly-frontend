@@ -1,9 +1,11 @@
 import { useTranslation } from "@/i18n/LanguageContext";
-import { useState, useRef } from "react";
-import { ChevronDown, ChevronRight, FolderPlus, FolderOutput, GripVertical, ListPlus, Pencil, Plus, Trash2, X, Clock, Bell } from "lucide-react";
+import { useState, useRef, useEffect } from "react";
+import { ChevronDown, ChevronRight, FolderPlus, FolderOutput, ListPlus, Pencil, Plus, Search, Trash2, Bell } from "lucide-react";
 import { WatchlistSwitcher } from "./WatchlistSwitcher";
 import { displaySymbol, fmtChange, fmtPct, fmtPrice } from "@/lib/format";
 import { C } from "@/lib/chartTheme";
+import { isNativeMobileApp, triggerNativeHaptic } from "@/lib/nativeBridge";
+import { MarketStatusBadge } from "./MarketStatusBadge";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -14,25 +16,19 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
 
 const FONT_SIZE_MAP = {
-  "10": { rowText: "text-[10px]", headerText: "text-[9px]", rowHeight: "h-[26px]" },
-  "11": { rowText: "text-[11px]", headerText: "text-[10px]", rowHeight: "h-[30px]" },
-  "12": { rowText: "text-[12px]", headerText: "text-[11px]", rowHeight: "h-[32px]" },
-  "13": { rowText: "text-[13px]", headerText: "text-[12px]", rowHeight: "h-[34px]" },
-  "14": { rowText: "text-[14px]", headerText: "text-[13px]", rowHeight: "h-[38px]" },
-  "16": { rowText: "text-[16px]", headerText: "text-[14px]", rowHeight: "h-[44px]" },
+  "10": { rowText: "text-[10px]", headerText: "text-[9px]", rowHeight: "h-[21px]" },
+  "11": { rowText: "text-[11px]", headerText: "text-[10px]", rowHeight: "h-[24px]" },
+  "12": { rowText: "text-[12px]", headerText: "text-[11px]", rowHeight: "h-[26px]" },
+  "13": { rowText: "text-[13px]", headerText: "text-[12px]", rowHeight: "h-[28px]" },
+  "14": { rowText: "text-[14px]", headerText: "text-[13px]", rowHeight: "h-[31px]" },
+  "16": { rowText: "text-[16px]", headerText: "text-[14px]", rowHeight: "h-[36px]" },
   // Backwards compatibility for legacy stored values
-  small: { rowText: "text-[10px]", headerText: "text-[9px]", rowHeight: "h-[26px]" },
-  normal: { rowText: "text-[11px]", headerText: "text-[10px]", rowHeight: "h-[30px]" },
-  large: { rowText: "text-[12px]", headerText: "text-[11px]", rowHeight: "h-[32px]" },
-  xlarge: { rowText: "text-[13px]", headerText: "text-[12px]", rowHeight: "h-[34px]" },
+  small: { rowText: "text-[10px]", headerText: "text-[9px]", rowHeight: "h-[21px]" },
+  normal: { rowText: "text-[11px]", headerText: "text-[10px]", rowHeight: "h-[24px]" },
+  large: { rowText: "text-[12px]", headerText: "text-[11px]", rowHeight: "h-[26px]" },
+  xlarge: { rowText: "text-[13px]", headerText: "text-[12px]", rowHeight: "h-[28px]" },
 };
 
 const DEFAULT_COL_WIDTHS = {
@@ -64,16 +60,15 @@ const Row = ({
   gridColsStyle,
   fontSize = "11",
 }) => {
-  const regUp = (quote?.change ?? 0) >= 0;
-  const regColor = quote?.change == null ? "#787b86" : regUp ? C.up : C.down;
-
+  const regUp = (quote?.changePercent ?? 0) >= 0;
+  const regColor = quote?.changePercent == null ? "#787b86" : regUp ? C.up : C.down;
   const isStockOrEtf = quote?.type === "EQUITY" || quote?.type === "ETF";
-  // Extended hours data applies during PRE, POST, and CLOSED states (outside REGULAR session)
-  const isExtSession = quote?.marketState !== "REGULAR";
+  // Only PRE and POST are actual extended trading sessions; CLOSED is not.
+  const isExtSession = quote?.marketState === "PRE" || quote?.marketState === "POST";
   const extSessionPct = quote?.extSessionChangePercent ?? quote?.extChangePercent;
   const extSessionChg = quote?.extSessionChange ?? quote?.extChange;
   const hasExt = isStockOrEtf && isExtSession && extSessionPct != null;
-  const extUp = (extSessionChg ?? 0) >= 0;
+  const extUp = (extSessionChg ?? extSessionPct ?? 0) >= 0;
   const extColor = extSessionChg == null ? "#787b86" : extUp ? C.up : C.down;
 
   const isDragging = dnd.dragging === symbol;
@@ -84,7 +79,19 @@ const Row = ({
 
   const longPressTimerRef = useRef(null);
   const touchStartPosRef = useRef({ x: 0, y: 0 });
+  const lastTouchYRef = useRef(0);
+  const isScrollingRef = useRef(false);
+  const swipeStartOffsetRef = useRef(0);
+  const swipeActiveRef = useRef(false);
+  const suppressClickRef = useRef(false);
   const isLongPressTriggeredRef = useRef(false);
+  const deleteHapticTriggeredRef = useRef(false);
+  const [swipeOffset, setSwipeOffset] = useState(0);
+  const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
+  const SWIPE_REVEAL_WIDTH = 72;
+  const SWIPE_DELETE_THRESHOLD = 120;
+  // Add resistance only inside the native app; desktop and mobile web keep their existing feel.
+  const SWIPE_RESISTANCE = isNativeMobileApp() ? 0.7 : 1;
 
   const clearLongPressTimer = () => {
     if (longPressTimerRef.current) {
@@ -96,38 +103,147 @@ const Row = ({
   const handleTouchStart = (e) => {
     if (!isMobile) return;
     const touch = e.touches[0];
+    // React clears SyntheticEvent.currentTarget after the handler returns.
+    // Keep the DOM node itself for the delayed long-press callback.
+    const rowElement = e.currentTarget;
     touchStartPosRef.current = { x: touch.clientX, y: touch.clientY };
+    lastTouchYRef.current = touch.clientY;
+    isScrollingRef.current = false;
+    swipeStartOffsetRef.current = swipeOffset;
+    swipeActiveRef.current = false;
     isLongPressTriggeredRef.current = false;
+    deleteHapticTriggeredRef.current = false;
     clearLongPressTimer();
 
     longPressTimerRef.current = setTimeout(() => {
       isLongPressTriggeredRef.current = true;
-      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-        try {
-          navigator.vibrate(50);
-        } catch (_) {}
-      }
-      if (onOpenMobileActions) {
-        onOpenMobileActions({ symbol, section, index, quote });
-      }
+      suppressClickRef.current = true;
+      triggerNativeHaptic();
+      // Start reordering and show the action sheet as soon as the long press is recognized.
+      dnd.touchStart?.(symbol, section, index);
+      const rowRect = rowElement.getBoundingClientRect();
+      onOpenMobileActions?.({
+        symbol, section, index, quote,
+        anchorRect: {
+          top: rowRect.top,
+          bottom: rowRect.bottom,
+          left: rowRect.left,
+          right: rowRect.right,
+          height: rowRect.height,
+        },
+        placement: rowRect.top + rowRect.height / 2 > window.innerHeight / 2 ? "above" : "below",
+      });
     }, 500);
   };
 
   const handleTouchMove = (e) => {
-    if (!longPressTimerRef.current) return;
+    if (!isMobile || !e?.touches?.[0]) return;
     const touch = e.touches[0];
-    const dx = Math.abs(touch.clientX - touchStartPosRef.current.x);
+    if (dnd.dragging === symbol) {
+      // The contextual menu is useful while the row is held still, but must
+      // disappear as soon as the user starts moving the row.
+      onOpenMobileActions?.(null);
+      e.preventDefault();
+      setDragOffset({
+        x: touch.clientX - touchStartPosRef.current.x,
+        y: touch.clientY - touchStartPosRef.current.y,
+      });
+      dnd.touchMove?.(e);
+      return;
+    }
+
+    const dx = touch.clientX - touchStartPosRef.current.x;
+    const deltaY = touch.clientY - lastTouchYRef.current;
     const dy = Math.abs(touch.clientY - touchStartPosRef.current.y);
-    if (dx > 10 || dy > 10) {
-      clearLongPressTimer();
+    lastTouchYRef.current = touch.clientY;
+
+    // Cancel long press as soon as the finger moves; vertical scrolling is
+    // handled centrally by the actual scroll container below.
+    if (Math.abs(dx) > 8 || dy > 4) clearLongPressTimer();
+    if (dy > 4 && dy > Math.abs(dx)) {
+      isScrollingRef.current = true;
+      return;
+    }
+
+    if (dx < -8 || (swipeStartOffsetRef.current > 0 && dx < 8)) {
+      swipeActiveRef.current = true;
+      suppressClickRef.current = true;
+      const nextOffset = Math.max(
+        0,
+        Math.min(SWIPE_REVEAL_WIDTH + 48, swipeStartOffsetRef.current - dx * SWIPE_RESISTANCE)
+      );
+      // Give one short haptic confirmation when the delete gesture reaches halfway.
+      if (
+        isNativeMobileApp() &&
+        nextOffset >= SWIPE_DELETE_THRESHOLD / 2 &&
+        !deleteHapticTriggeredRef.current
+      ) {
+        deleteHapticTriggeredRef.current = true;
+        triggerNativeHaptic();
+      }
+      setSwipeOffset(nextOffset);
+    } else if (dx > 8 && swipeStartOffsetRef.current > 0) {
+      swipeActiveRef.current = true;
+      suppressClickRef.current = true;
+      setSwipeOffset(Math.max(0, swipeStartOffsetRef.current - dx * SWIPE_RESISTANCE));
     }
   };
 
-  const handleTouchEnd = () => {
+  const handleTouchEnd = (e) => {
     clearLongPressTimer();
+    if (!isMobile) return;
+
+    if (dnd.dragging === symbol) {
+      dnd.touchEnd?.(e);
+      setDragOffset({ x: 0, y: 0 });
+      swipeActiveRef.current = false;
+      isScrollingRef.current = false;
+      setSwipeOffset(0);
+      return;
+    }
+
+    if (isScrollingRef.current) {
+      isScrollingRef.current = false;
+      swipeActiveRef.current = false;
+      setSwipeOffset(0);
+      return;
+    }
+
+    // Releasing the finger always closes the revealed delete action,
+    // including when the browser provides no changedTouches entry.
+    const wasSwiping = swipeActiveRef.current;
+    const touch = e?.changedTouches?.[0];
+    const totalOffset = wasSwiping && touch
+      ? Math.max(0, Math.min(
+          SWIPE_REVEAL_WIDTH + 48,
+          swipeStartOffsetRef.current - (touch.clientX - touchStartPosRef.current.x) * SWIPE_RESISTANCE
+        ))
+      : 0;
+
+    swipeActiveRef.current = false;
+    deleteHapticTriggeredRef.current = false;
+    setSwipeOffset(0);
+
+    // Only a deliberate full swipe (the delete threshold) removes the symbol.
+    if (wasSwiping && totalOffset >= SWIPE_DELETE_THRESHOLD) onRemove(symbol);
+  };
+
+  const handleTouchCancel = () => {
+    clearLongPressTimer();
+    swipeActiveRef.current = false;
+    isScrollingRef.current = false;
+    deleteHapticTriggeredRef.current = false;
+    setSwipeOffset(0);
+    setDragOffset({ x: 0, y: 0 });
   };
 
   const handleClick = (e) => {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (isLongPressTriggeredRef.current) {
       isLongPressTriggeredRef.current = false;
       e.preventDefault();
@@ -146,10 +262,11 @@ const Row = ({
           draggable={!isMobile}
           data-testid={`watchlist-row-${symbol}`}
           onClick={handleClick}
+          onContextMenu={(e) => { if (isMobile) { e.preventDefault(); e.stopPropagation(); } }}
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
-          onTouchCancel={handleTouchEnd}
+          onTouchCancel={handleTouchCancel}
           onKeyDown={(e) => e.key === "Enter" && onSelect(symbol)}
           onDragStart={(e) => {
             if (isMobile) return;
@@ -174,107 +291,116 @@ const Row = ({
           data-symbol={symbol}
           data-section={section}
           data-index={index}
-          style={{ gridTemplateColumns: gridColsStyle }}
-          className={`group relative grid items-center ${fontStyle.rowHeight} px-2 ${fontStyle.rowText} cursor-pointer border-l-2 transition-colors ${
-            active ? "bg-muted border-primary" : "border-transparent hover:bg-muted/50"
-          } ${isDragging ? "opacity-40" : ""}`}
+          style={{
+            touchAction: isMobile ? "pan-y" : undefined,
+            WebkitTouchCallout: isMobile ? "none" : undefined,
+            WebkitUserSelect: isMobile ? "none" : undefined,
+            transform: isMobile && isDragging ? `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0)` : undefined,
+            zIndex: isMobile && isDragging ? 40 : undefined,
+            pointerEvents: isMobile && isDragging ? "none" : undefined,
+            marginBottom: isMobile ? `${Number.parseInt(fontStyle.rowText.match(/\d+/)?.[0] || "11", 10) / 2}px` : undefined,
+          }}
+          className={`group relative block overflow-hidden ${isMobile ? "" : fontStyle.rowHeight} ${fontStyle.rowText} cursor-pointer border-l-2 ${
+            "border-transparent hover:bg-muted/50"
+          } ${isDragging ? "opacity-90 shadow-lg ring-1 ring-primary/40" : ""}`}
         >
+          {isMobile && (
+            <button
+              type="button"
+              data-testid={`watchlist-remove-${symbol}`}
+              title={t("watchlist.remove")}
+              aria-label={t("watchlist.remove")}
+              onClick={(e) => {
+                e.stopPropagation();
+                setSwipeOffset(0);
+                onRemove(symbol);
+              }}
+              className="absolute inset-y-0 right-0 w-[120px] grid place-items-center bg-[#f23645] text-white"
+            >
+              <Trash2 size={20} />
+            </button>
+          )}
+          <div
+            className={`relative z-10 grid items-center px-2 border-l-2 transition-transform ${isMobile ? "" : "h-full"} ${
+              swipeActiveRef.current ? "duration-0" : "duration-300"
+            } bg-background border-transparent` }
+            style={{
+              gridTemplateColumns: gridColsStyle,
+              transform: isMobile ? `translateX(-${swipeOffset}px)` : undefined,
+              transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+            }}
+          >
           {isOver && (
             <span
-              className={`absolute left-2 right-2 h-[2px] bg-[#2962ff] pointer-events-none z-20 ${
-                dnd.over.after ? "bottom-0" : "top-0"
-              }`}
+              className={`absolute left-2 right-2 h-[2px] bg-[#2962ff] pointer-events-none z-20 ${dnd.over.after ? "bottom-0" : "top-0"}`}
               data-testid="dnd-indicator"
             />
           )}
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span
-              data-testid={`watchlist-grip-${symbol}`}
-              onTouchStart={(e) => {
-                if (isMobile && dnd.touchStart) {
-                  e.stopPropagation();
-                  dnd.touchStart(symbol, section, index, e);
-                }
-              }}
-              onTouchMove={(e) => {
-                if (isMobile && dnd.touchMove) {
-                  dnd.touchMove(e);
-                }
-              }}
-              onTouchEnd={(e) => {
-                if (isMobile && dnd.touchEnd) {
-                  dnd.touchEnd(e);
-                }
-              }}
-              onTouchCancel={(e) => {
-                if (isMobile && dnd.touchEnd) {
-                  dnd.touchEnd(e);
-                }
-              }}
-              className={`-ml-1 shrink-0 p-1 flex items-center justify-center cursor-grab ${
-                isMobile ? "touch-none opacity-80" : "opacity-0 group-hover:opacity-100"
-              }`}
-            >
-              <GripVertical
-                size={14}
-                className="text-[#50535e] pointer-events-none"
-              />
-            </span>
-            <span
-              className="w-[6px] h-[6px] rounded-full shrink-0"
-              style={{
-                background: !quote || quote.price == null
-                  ? "#787b86"
-                  : quote.marketState === "REGULAR"
-                  ? C.up
-                  : "#e55229",
-              }}
-            />
-            <span className="font-semibold text-foreground truncate">{displaySymbol(symbol)}</span>
-          </div>
-          <span className="text-right tabular-nums text-foreground truncate" data-testid={`watchlist-price-${symbol}`}>
-            {quote ? fmtPrice(quote.price) : <span className="inline-block w-10 h-3 rounded bg-muted animate-pulse" />}
-          </span>
-          <span className="text-right tabular-nums truncate" style={{ color: regColor }}>
-            {quote ? fmtChange(quote.change, quote.price) : ""}
-          </span>
-          <span className="text-right tabular-nums truncate" style={{ color: regColor }}>
-            {quote ? fmtPct(quote.changePercent) : ""}
-          </span>
-          {showExtHours && (
-            <span className="text-right tabular-nums truncate font-medium" style={{ color: extColor }}>
-              {quote && hasExt ? fmtPct(extSessionPct) : ""}
-            </span>
+          {isMobile ? (
+            <div className="col-span-2 grid grid-cols-[minmax(0,1fr)_auto] items-center min-w-0 gap-x-2 leading-tight" style={{ gridTemplateRows: hasExt ? "repeat(3, min-content)" : "repeat(2, min-content)", alignContent: "start", rowGap: "2px" }}>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="font-semibold text-foreground truncate">{displaySymbol(symbol)}</span>
+                <MarketStatusBadge quote={quote} symbol={symbol} isMobile />
+              </div>
+              <span className="text-right tabular-nums text-foreground whitespace-nowrap font-semibold" data-testid={`watchlist-price-${symbol}`}>
+                {quote ? fmtPrice(quote.price) : <span className="inline-block w-10 h-3 rounded bg-muted animate-pulse" />}
+              </span>
+              <span
+                className={`min-w-0 truncate ${isNativeMobileApp() ? "text-[#9298a5]" : "text-foreground"}`}
+                style={isNativeMobileApp() ? {
+                  fontSize: `${Math.max(9, Number.parseInt(fontStyle.rowText.match(/\d+/)?.[0] || "11", 10) - 1)}px`,
+                } : undefined}
+              >
+                {quote?.name || ""}
+              </span>
+              <span className="justify-self-end text-right tabular-nums rounded px-1.5 py-0.5 text-white font-normal whitespace-nowrap" style={{ backgroundColor: regUp ? C.up : C.down }}>
+                {quote?.changePercent != null ? fmtPct(quote.changePercent) : ""}
+              </span>
+              {hasExt && (
+                <span data-testid={`watchlist-ext-pct-${symbol}`} className="col-span-2 justify-self-end text-right tabular-nums font-normal whitespace-nowrap" style={{ color: extColor }}>
+                  {fmtPct(extSessionPct)}
+                </span>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="font-semibold text-foreground truncate">{displaySymbol(symbol)}</span>
+                <MarketStatusBadge quote={quote} symbol={symbol} />
+              </div>
+              <span className="text-right tabular-nums text-foreground truncate" data-testid={`watchlist-price-${symbol}`}>
+                {quote ? fmtPrice(quote.price) : <span className="inline-block w-10 h-3 rounded bg-muted animate-pulse" />}
+              </span>
+              <span className="text-right tabular-nums truncate" style={{ color: regColor }}>{quote ? fmtChange(quote.change, quote.price) : ""}</span>
+              <span className="text-right tabular-nums truncate" style={{ color: regColor }}>{quote ? fmtPct(quote.changePercent) : ""}</span>
+              {showExtHours && (
+                <span className="text-right tabular-nums truncate font-medium" style={{ color: extColor }}>
+                  {quote && hasExt ? fmtPct(extSessionPct) : ""}
+                </span>
+              )}
+              <button type="button" data-testid={`watchlist-remove-${symbol}`} title={t("watchlist.remove")} aria-label={t("watchlist.remove")} onClick={(e) => { e.stopPropagation(); onRemove(symbol); }} className="opacity-0 group-hover:opacity-100 text-[#787b86] hover:text-[#f23645] grid place-items-center justify-self-end">
+                <Trash2 size={14} />
+              </button>
+            </>
           )}
-          <button
-            type="button"
-            data-testid={`watchlist-remove-${symbol}`}
-            title={t("watchlist.remove")}
-            onClick={(e) => {
-              e.stopPropagation();
-              onRemove(symbol);
-            }}
-            className="opacity-0 group-hover:opacity-100 text-[#787b86] hover:text-[#f23645] grid place-items-center justify-self-end"
-          >
-            <X size={12} />
-          </button>
+          </div>
         </div>
       </ContextMenuTrigger>
       <ContextMenuContent
-        className="w-56 bg-[#1e222d] border-[#2a2e39] text-[#d1d4dc]"
+        className="w-56 bg-popover text-popover-foreground border-border text-[13px]"
         data-testid={`watchlist-row-context-menu-${symbol}`}
       >
         <ContextMenuItem
           onClick={() => onAddSection(undefined, section, index)}
           data-testid="context-menu-add-section"
-          className="hover:bg-[#2a2e39] cursor-pointer focus:bg-[#2a2e39] focus:text-[#d1d4dc]"
+          className="text-[13px] hover:bg-accent hover:text-accent-foreground cursor-pointer focus:bg-accent focus:text-accent-foreground"
         >
           <FolderPlus size={14} className="mr-2" /> {t("watchlist.addSection")}
         </ContextMenuItem>
         <ContextMenuItem
           onClick={() => onAddSymbol(section, index + 1)}
           data-testid="context-menu-add-symbol"
-          className="hover:bg-[#2a2e39] cursor-pointer focus:bg-[#2a2e39] focus:text-[#d1d4dc]"
+          className="text-[13px] hover:bg-accent hover:text-accent-foreground cursor-pointer focus:bg-accent focus:text-accent-foreground"
         >
           <Plus size={14} className="mr-2" /> {t("watchlist.addSymbol")}
         </ContextMenuItem>
@@ -282,25 +408,25 @@ const Row = ({
           <ContextMenuItem
             onClick={() => onAddAlert(symbol, quote?.price)}
             data-testid="context-menu-add-alert"
-            className="hover:bg-[#2a2e39] cursor-pointer focus:bg-[#2a2e39] focus:text-[#d1d4dc]"
+            className="text-[13px] hover:bg-accent hover:text-accent-foreground cursor-pointer focus:bg-accent focus:text-accent-foreground"
           >
             <Bell size={14} className="mr-2" /> {t("alerts.createAlertOn")} {displaySymbol(symbol)}
           </ContextMenuItem>
         )}
-        <ContextMenuSeparator className="bg-[#2a2e39]" />
+        <ContextMenuSeparator className="bg-border" />
         <ContextMenuSub>
           <ContextMenuSubTrigger
             data-testid="context-menu-add-to-list-trigger"
-            className="hover:bg-[#2a2e39] cursor-pointer focus:bg-[#2a2e39] focus:text-[#d1d4dc]"
+            className="text-[13px] hover:bg-accent hover:text-accent-foreground cursor-pointer focus:bg-accent focus:text-accent-foreground"
           >
             <ListPlus size={14} className="mr-2" /> {t("watchlist.addToAnotherList")}
           </ContextMenuSubTrigger>
           <ContextMenuSubContent
-            className="w-48 bg-[#1e222d] border-[#2a2e39] text-[#d1d4dc]"
+            className="w-48 bg-popover text-popover-foreground border-border text-[13px]"
             data-testid="context-menu-add-to-list-content"
           >
             {otherLists.length === 0 ? (
-              <ContextMenuItem disabled className="text-[#787b86] text-[11px]">
+              <ContextMenuItem disabled className="text-muted-foreground text-[13px]">
                 {t("watchlist.noOtherWatchlists")}
               </ContextMenuItem>
             ) : (
@@ -309,7 +435,7 @@ const Row = ({
                   key={l.id}
                   onClick={() => onAddToList(symbol, l.id)}
                   data-testid={`context-menu-add-to-list-${l.id}`}
-                  className="hover:bg-[#2a2e39] cursor-pointer focus:bg-[#2a2e39] focus:text-[#d1d4dc]"
+                  className="text-[13px] hover:bg-accent hover:text-accent-foreground cursor-pointer focus:bg-accent focus:text-accent-foreground"
                 >
                   <span className="w-2 h-2 rounded-full mr-2 shrink-0" style={{ backgroundColor: l.color }} />
                   <span className="truncate">{l.name}</span>
@@ -321,16 +447,16 @@ const Row = ({
         <ContextMenuSub>
           <ContextMenuSubTrigger
             data-testid="context-menu-move-to-list-trigger"
-            className="hover:bg-[#2a2e39] cursor-pointer focus:bg-[#2a2e39] focus:text-[#d1d4dc]"
+            className="text-[13px] hover:bg-accent hover:text-accent-foreground cursor-pointer focus:bg-accent focus:text-accent-foreground"
           >
             <FolderOutput size={14} className="mr-2" /> {t("watchlist.moveToAnotherList")}
           </ContextMenuSubTrigger>
           <ContextMenuSubContent
-            className="w-48 bg-[#1e222d] border-[#2a2e39] text-[#d1d4dc]"
+            className="w-48 bg-[#1e222d] border-[#2a2e39] text-[#d1d4dc] text-[13px]"
             data-testid="context-menu-move-to-list-content"
           >
             {otherLists.length === 0 ? (
-              <ContextMenuItem disabled className="text-[#787b86] text-[11px]">
+              <ContextMenuItem disabled className="text-muted-foreground text-[13px]">
                 {t("watchlist.noOtherWatchlists")}
               </ContextMenuItem>
             ) : (
@@ -339,7 +465,7 @@ const Row = ({
                   key={l.id}
                   onClick={() => onMoveToList(symbol, l.id)}
                   data-testid={`context-menu-move-to-list-${l.id}`}
-                  className="hover:bg-[#2a2e39] cursor-pointer focus:bg-[#2a2e39] focus:text-[#d1d4dc]"
+                  className="text-[13px] hover:bg-accent hover:text-accent-foreground cursor-pointer focus:bg-accent focus:text-accent-foreground"
                 >
                   <span className="w-2 h-2 rounded-full mr-2 shrink-0" style={{ backgroundColor: l.color }} />
                   <span className="truncate">{l.name}</span>
@@ -348,11 +474,11 @@ const Row = ({
             )}
           </ContextMenuSubContent>
         </ContextMenuSub>
-        <ContextMenuSeparator className="bg-[#2a2e39]" />
+        <ContextMenuSeparator className="bg-border" />
         <ContextMenuItem
           onClick={() => onRemove(symbol)}
           data-testid="context-menu-remove-symbol"
-          className="hover:bg-[#2a2e39] cursor-pointer text-[#f23645] focus:bg-[#2a2e39] focus:text-[#f23645]"
+          className="text-[13px] hover:bg-[#2a2e39] cursor-pointer text-[#f23645] focus:bg-[#2a2e39] focus:text-[#f23645]"
         >
           <Trash2 size={14} className="mr-2" /> {t("watchlist.remove")}
         </ContextMenuItem>
@@ -376,6 +502,7 @@ const Section = ({
   onMoveToList,
   onAddAlert,
   onOpenMobileActions,
+  onOpenMobileSectionActions,
   isMobile = false,
   otherLists,
   showExtHours,
@@ -384,6 +511,9 @@ const Section = ({
 }) => {
   const { t } = useTranslation();
   const [open, setOpen] = useState(true);
+  const sectionLongPressTimerRef = useRef(null);
+  const sectionTouchStartRef = useRef({ x: 0, y: 0 });
+  const sectionLongPressTriggeredRef = useRef(false);
   const isOver = dnd.over?.sectionHeader === section.title;
   const fontStyle = FONT_SIZE_MAP[fontSize] || FONT_SIZE_MAP["11"];
 
@@ -404,14 +534,57 @@ const Section = ({
       <ContextMenu>
         <ContextMenuTrigger disabled={isMobile}>
           <div
-            className={`group w-full flex items-center gap-1 px-2 h-7 ${fontStyle.headerText} font-semibold uppercase tracking-wider hover:text-foreground ${
+            className={`group w-full flex items-center gap-1 px-2 h-7 ${isMobile ? fontStyle.rowText : fontStyle.headerText} font-semibold uppercase tracking-wider hover:text-foreground ${
               isOver ? "text-[#2962ff] bg-[#2962ff]/10" : "text-muted-foreground"
             }`}
             data-testid={`watchlist-section-header-${section.title}`}
+            onTouchStart={(e) => {
+              if (!isMobile) return;
+              const touch = e.touches[0];
+              sectionTouchStartRef.current = { x: touch.clientX, y: touch.clientY };
+              sectionLongPressTriggeredRef.current = false;
+              const headerElement = e.currentTarget;
+              clearTimeout(sectionLongPressTimerRef.current);
+              sectionLongPressTimerRef.current = setTimeout(() => {
+                sectionLongPressTriggeredRef.current = true;
+                triggerNativeHaptic();
+                const rect = headerElement.getBoundingClientRect();
+                onOpenMobileSectionActions?.({
+                  title: section.title,
+                  anchorRect: { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right },
+                  placement: rect.top + rect.height / 2 > window.innerHeight / 2 ? "above" : "below",
+                });
+              }, 500);
+            }}
+            onTouchMove={(e) => {
+              if (!sectionLongPressTimerRef.current) return;
+              const touch = e.touches[0];
+              if (Math.abs(touch.clientX - sectionTouchStartRef.current.x) > 10 ||
+                  Math.abs(touch.clientY - sectionTouchStartRef.current.y) > 10) {
+                clearTimeout(sectionLongPressTimerRef.current);
+                sectionLongPressTimerRef.current = null;
+              }
+            }}
+            onTouchEnd={() => {
+              clearTimeout(sectionLongPressTimerRef.current);
+              sectionLongPressTimerRef.current = null;
+            }}
+            onTouchCancel={() => {
+              clearTimeout(sectionLongPressTimerRef.current);
+              sectionLongPressTimerRef.current = null;
+            }}
           >
             <button
               type="button"
-              onClick={() => setOpen(!open)}
+              onClick={(e) => {
+                if (sectionLongPressTriggeredRef.current) {
+                  sectionLongPressTriggeredRef.current = false;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  return;
+                }
+                setOpen(!open);
+              }}
               onDragOver={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -439,20 +612,20 @@ const Section = ({
           </div>
         </ContextMenuTrigger>
         <ContextMenuContent
-          className="w-52 bg-[#1e222d] border-[#2a2e39] text-[#d1d4dc]"
+          className="w-52 bg-[#1e222d] border-[#2a2e39] text-[#d1d4dc] text-[13px]"
           data-testid={`watchlist-section-context-menu-${section.title}`}
         >
           <ContextMenuItem
             onClick={() => onAddSection(undefined, section.title, 0)}
             data-testid="context-menu-section-add-section"
-            className="hover:bg-[#2a2e39] cursor-pointer focus:bg-[#2a2e39] focus:text-[#d1d4dc]"
+            className="text-[13px] hover:bg-accent hover:text-accent-foreground cursor-pointer focus:bg-accent focus:text-accent-foreground"
           >
             <FolderPlus size={14} className="mr-2" /> {t("watchlist.addSection")}
           </ContextMenuItem>
           <ContextMenuItem
             onClick={() => onAddSymbol(section.title)}
             data-testid="context-menu-section-add-symbol"
-            className="hover:bg-[#2a2e39] cursor-pointer focus:bg-[#2a2e39] focus:text-[#d1d4dc]"
+            className="text-[13px] hover:bg-accent hover:text-accent-foreground cursor-pointer focus:bg-accent focus:text-accent-foreground"
           >
             <Plus size={14} className="mr-2" /> {t("watchlist.addSymbol")}
           </ContextMenuItem>
@@ -464,15 +637,15 @@ const Section = ({
               }
             }}
             data-testid="context-menu-rename-section"
-            className="hover:bg-[#2a2e39] cursor-pointer focus:bg-[#2a2e39] focus:text-[#d1d4dc]"
+            className="text-[13px] hover:bg-accent hover:text-accent-foreground cursor-pointer focus:bg-accent focus:text-accent-foreground"
           >
             <Pencil size={14} className="mr-2" /> {t("watchlist.renameSection").replace(":", "")}
           </ContextMenuItem>
-          <ContextMenuSeparator className="bg-[#2a2e39]" />
+          <ContextMenuSeparator className="bg-border" />
           <ContextMenuItem
             onClick={() => onDeleteSection(section.title)}
             data-testid="context-menu-delete-section"
-            className="hover:bg-[#2a2e39] cursor-pointer text-[#f23645] focus:bg-[#2a2e39] focus:text-[#f23645]"
+            className="text-[13px] hover:bg-[#2a2e39] cursor-pointer text-[#f23645] focus:bg-[#2a2e39] focus:text-[#f23645]"
           >
             <Trash2 size={14} className="mr-2" /> {t("watchlist.deleteSection")}
           </ContextMenuItem>
@@ -524,13 +697,24 @@ export const Watchlist = ({
   onAddAlert,
   isMobile = false,
   allLists = [],
-  showExtHours = false,
-  onToggleExtHours,
   fontSize = "11",
+  hideSwitcher = false,
 }) => {
   const { t } = useTranslation();
+  const showExtHours = !isMobile && sections.some((section) =>
+    section.symbols.some((symbol) => {
+      const quote = quotes[symbol];
+      return (quote?.marketState === "PRE" || quote?.marketState === "POST") &&
+        (quote?.extSessionChangePercent ?? quote?.extChangePercent) != null;
+    })
+  );
   const [mobileActionTarget, setMobileActionTarget] = useState(null);
+  const [mobileSectionActionTarget, setMobileSectionActionTarget] = useState(null);
   const [mobileSubMenu, setMobileSubMenu] = useState(null); // 'addToList' | 'moveToList' | null
+  const handleMobileActionTarget = (target) => {
+    setMobileActionTarget(target);
+    if (target == null) setMobileSubMenu(null);
+  };
   const [dragging, setDragging] = useState(null);
   const [over, setOver] = useState(null);
   const [colWidths, setColWidths] = useState(() => {
@@ -594,9 +778,12 @@ export const Watchlist = ({
     window.addEventListener("mouseup", handleMouseUp);
   };
 
-  const gridColsStyle = showExtHours
-    ? `${colWidths.symbol}fr ${colWidths.last}fr ${colWidths.chg}fr ${colWidths.chgPct}fr ${colWidths.extPct}fr 18px`
-    : `${colWidths.symbol}fr ${colWidths.last}fr ${colWidths.chg}fr ${colWidths.chgPct}fr 18px`;
+  const removeColumnWidth = isMobile ? "44px" : "18px";
+  const gridColsStyle = isMobile
+    ? "minmax(0, 1fr) minmax(0, 1fr)"
+    : showExtHours
+      ? `${colWidths.symbol}fr ${colWidths.last}fr ${colWidths.chg}fr ${colWidths.chgPct}fr ${colWidths.extPct}fr ${removeColumnWidth}`
+      : `${colWidths.symbol}fr ${colWidths.last}fr ${colWidths.chg}fr ${colWidths.chgPct}fr ${removeColumnWidth}`;
 
   const fontStyle = FONT_SIZE_MAP[fontSize] || FONT_SIZE_MAP["11"];
   const otherLists = (allLists || []).filter((l) => l.id !== lists?.active?.id);
@@ -646,11 +833,7 @@ export const Watchlist = ({
         overTarget: null,
       };
       setDragging(sym);
-      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-        try {
-          navigator.vibrate(30);
-        } catch (_) {}
-      }
+      // Haptics are triggered by the row's long-press handler through the native bridge.
     },
     touchMove: (e) => {
       const touch = e.touches[0];
@@ -678,45 +861,36 @@ export const Watchlist = ({
   };
 
   return (
-    <div className="flex flex-col min-h-0 flex-1 select-none bg-background text-foreground" data-testid="watchlist">
-      <div className="relative shrink-0">
+    <div className={`relative flex flex-col min-h-0 flex-1 select-none ${isMobile ? "bg-transparent" : "bg-background"} text-foreground`} data-testid="watchlist">
+      <div className={`${isMobile ? "absolute inset-x-0 top-[calc(3rem+env(safe-area-inset-top,0px))] z-50" : "sticky top-0 z-30 shrink-0 bg-background"}`}>
         <WatchlistSwitcher
           {...lists}
+          hideSelector={hideSwitcher}
+          isMobile={isMobile}
           dragging={dragging}
           onDropToList={(listId) => {
             if (dragging) onMoveToList(dragging, listId);
             dnd.end();
           }}
         />
-        <button
+        {!hideSwitcher && <button
           type="button"
           data-testid="watchlist-add-button"
           title={t("watchlist.addSymbol")}
           onClick={() => onAdd()}
-          className="absolute right-2 top-[5px] w-7 h-7 rounded grid place-items-center text-foreground hover:bg-muted"
+          className="absolute right-2 top-[8px] w-7 h-7 rounded grid place-items-center text-foreground hover:bg-muted active:scale-95 transition-all"
         >
-          <Plus size={16} />
-        </button>
+          <Search size={16} />
+        </button>}
       </div>
       <div
         ref={headerRef}
         style={{ gridTemplateColumns: gridColsStyle }}
-        className={`grid px-2 h-6 items-center ${fontStyle.headerText} font-medium text-muted-foreground border-b border-border`}
+        className={`grid px-2 h-6 items-center ${fontStyle.headerText} font-medium text-muted-foreground border-b border-border ${isMobile ? "hidden" : ""}`}
       >
         <div className="relative flex items-center justify-between min-w-0 pr-1 h-full">
           <div className="flex items-center gap-1.5 min-w-0">
             <span>Symbol</span>
-            {!showExtHours && onToggleExtHours && (
-              <button
-                type="button"
-                onClick={onToggleExtHours}
-                title={t("watchlist.addExtColumn")}
-                className="px-1 py-0.5 rounded text-[8px] font-semibold flex items-center gap-0.5 bg-muted text-muted-foreground hover:text-foreground transition-colors shrink-0"
-              >
-                <Clock size={9} />
-                <span>+EXT</span>
-              </button>
-            )}
           </div>
           <div
             onMouseDown={handleResizeMouseDown("symbol", "last")}
@@ -743,9 +917,10 @@ export const Watchlist = ({
           />
         </div>
 
-        <div className="relative flex items-center justify-end min-w-0 px-1 h-full">
+        <div className="relative flex flex-col items-end justify-center min-w-0 px-1 h-full leading-tight">
           <span className="text-right truncate">Chg %</span>
-          {showExtHours && (
+          {isMobile && <span className="text-[9px]">Ext %</span>}
+          {showExtHours && !isMobile && (
             <div
               onMouseDown={handleResizeMouseDown("chgPct", "extPct")}
               className="absolute right-0 top-0 bottom-0 w-2.5 cursor-col-resize hover:bg-[#2962ff]/50 z-10 opacity-0 hover:opacity-100 transition-opacity"
@@ -754,19 +929,9 @@ export const Watchlist = ({
           )}
         </div>
 
-        {showExtHours && (
-          <div className="flex items-center justify-end gap-0.5 min-w-0 px-1 h-full">
-            <span className="text-right text-[#2962ff] font-semibold truncate">Ext %</span>
-            {onToggleExtHours && (
-              <button
-                type="button"
-                onClick={onToggleExtHours}
-                title={t("watchlist.hideExtColumn")}
-                className="px-0.5 py-0.2 rounded bg-[#2962ff] text-white text-[8px] font-semibold shrink-0 hover:bg-[#1e51e6]"
-              >
-                <Clock size={9} />
-              </button>
-            )}
+        {showExtHours && !isMobile && (
+          <div className="flex items-center justify-end min-w-0 px-1 h-full">
+            <span className="text-right text-muted-foreground font-semibold truncate">Ext %</span>
           </div>
         )}
         <span />
@@ -774,7 +939,7 @@ export const Watchlist = ({
       <ContextMenu>
         <ContextMenuTrigger disabled={isMobile} className="flex-1 flex flex-col min-h-0">
           <div
-            className="flex-1 overflow-y-auto tv-scroll"
+            className={`flex-1 min-h-0 basis-0 overflow-y-scroll ${isMobile ? "watchlist-no-scrollbar pt-[calc(108px+env(safe-area-inset-top,0px))] pb-3" : "tv-scroll"}`}
             data-testid="watchlist-container"
             onContextMenu={(e) => {
               if (isMobile) e.preventDefault();
@@ -802,7 +967,8 @@ export const Watchlist = ({
                   onAddToList={onAddToList}
                   onMoveToList={onMoveToList}
                   onAddAlert={onAddAlert}
-                  onOpenMobileActions={setMobileActionTarget}
+                  onOpenMobileActions={handleMobileActionTarget}
+                  onOpenMobileSectionActions={setMobileSectionActionTarget}
                   isMobile={isMobile}
                   otherLists={otherLists}
                   showExtHours={showExtHours}
@@ -840,43 +1006,107 @@ export const Watchlist = ({
             ))}
           </div>
         </ContextMenuTrigger>
-        <ContextMenuContent className="w-48 bg-[#1e222d] border-[#2a2e39] text-[#d1d4dc]" data-testid="watchlist-main-context-menu">
-          <ContextMenuItem onClick={() => onAddSection()} className="hover:bg-[#2a2e39] cursor-pointer focus:bg-[#2a2e39] focus:text-[#d1d4dc]">
+        <ContextMenuContent className="w-48 bg-[#1e222d] border-[#2a2e39] text-[#d1d4dc] text-[13px]" data-testid="watchlist-main-context-menu">
+          <ContextMenuItem onClick={() => onAddSection()} className="text-[13px] hover:bg-accent hover:text-accent-foreground cursor-pointer focus:bg-accent focus:text-accent-foreground">
             <FolderPlus size={14} className="mr-2" /> {t("watchlist.addSection")}
           </ContextMenuItem>
-          <ContextMenuItem onClick={() => onAdd()} className="hover:bg-[#2a2e39] cursor-pointer focus:bg-[#2a2e39] focus:text-[#d1d4dc]">
+          <ContextMenuItem onClick={() => onAdd()} className="text-[13px] hover:bg-accent hover:text-accent-foreground cursor-pointer focus:bg-accent focus:text-accent-foreground">
             <Plus size={14} className="mr-2" /> {t("watchlist.addSymbol")}
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
 
-      {/* Mobile Action Bottom Sheet for Long Press */}
-      {isMobile && (
-        <Sheet
-          open={Boolean(mobileActionTarget)}
-          onOpenChange={(isOpen) => {
-            if (!isOpen) {
-              setMobileActionTarget(null);
-              setMobileSubMenu(null);
-            }
-          }}
-        >
-          <SheetContent
-            side="bottom"
-            className="p-0 bg-card border-t border-border rounded-t-2xl overflow-hidden max-h-[85vh] flex flex-col"
-            data-testid="mobile-watchlist-action-sheet"
+      {isMobile && mobileSectionActionTarget && (
+        <div className="fixed inset-0 z-[100] pointer-events-auto" data-testid="mobile-watchlist-section-action-modal-layer" onClick={() => setMobileSectionActionTarget(null)} onTouchStart={(e) => e.stopPropagation()} onTouchMove={(e) => e.stopPropagation()}>
+          <div
+            role="dialog"
+            aria-modal="false"
+            onClick={(e) => e.stopPropagation()}
+            onTouchStart={(e) => e.stopPropagation()}
+            onTouchMove={(e) => e.stopPropagation()}
+            aria-label={mobileSectionActionTarget.title}
+            data-testid="mobile-watchlist-section-action-modal"
+            className="fixed pointer-events-auto w-[min(280px,calc(100vw-24px))] bg-card border border-border rounded-xl shadow-2xl overflow-hidden"
+            style={{
+              left: Math.max(12, Math.min(
+                mobileSectionActionTarget.anchorRect?.left ?? 12,
+                window.innerWidth - Math.min(280, window.innerWidth - 24) - 12
+              )),
+              ...(mobileSectionActionTarget.placement === "above"
+                ? { top: (mobileSectionActionTarget.anchorRect?.top ?? 100) - 8, transform: "translateY(-100%)" }
+                : { top: (mobileSectionActionTarget.anchorRect?.bottom ?? 100) + 8 }),
+              maxHeight: Math.max(120, Math.min(
+                window.innerHeight * 0.6,
+                mobileSectionActionTarget.placement === "above"
+                  ? (mobileSectionActionTarget.anchorRect?.top ?? 100) - 16
+                  : window.innerHeight - (mobileSectionActionTarget.anchorRect?.bottom ?? 100) - 16
+              )),
+            }}
           >
-            <SheetHeader className="px-5 py-3.5 border-b border-border text-left">
-              <SheetTitle className="text-base font-semibold flex items-center justify-between">
-                <span>{mobileActionTarget ? displaySymbol(mobileActionTarget.symbol) : ""}</span>
-                {mobileActionTarget?.quote?.price != null && (
-                  <span className="text-xs font-normal tabular-nums text-muted-foreground">
+            <div className="px-4 py-3 border-b border-border text-[13px] font-semibold">
+              {mobileSectionActionTarget.title}
+            </div>
+            <div className="p-2 flex flex-col gap-1">
+              <button type="button" data-testid="mobile-section-action-rename" onClick={() => {
+                const sectionTitle = mobileSectionActionTarget.title;
+                setMobileSectionActionTarget(null);
+                const newTitle = window.prompt(t("watchlist.renameSection"), sectionTitle);
+                if (newTitle?.trim() && newTitle.trim() !== sectionTitle) onRenameSection(sectionTitle, newTitle.trim());
+              }} className="w-full flex items-center gap-3 px-3.5 py-3 rounded-lg text-[13px] text-foreground hover:bg-muted text-left">
+                <Pencil size={18} className="text-muted-foreground" />
+                <span>{t("watchlist.renameSection").replace(":", "")}</span>
+              </button>
+              <button type="button" data-testid="mobile-section-action-delete" onClick={() => {
+                const sectionTitle = mobileSectionActionTarget.title;
+                setMobileSectionActionTarget(null);
+                onDeleteSection(sectionTitle);
+              }} className="w-full flex items-center gap-3 px-3.5 py-3 rounded-lg text-[13px] text-destructive hover:bg-destructive/10 text-left font-medium">
+                <Trash2 size={18} className="text-destructive" />
+                <span>{t("watchlist.deleteSection")}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Contextual action modal: positioned next to the long-pressed row, never as a bottom sheet. */}
+      {isMobile && mobileActionTarget && (
+        <div className="fixed inset-0 z-[100] pointer-events-auto" data-testid="mobile-watchlist-action-modal-layer" onClick={() => handleMobileActionTarget(null)} onTouchStart={(e) => e.stopPropagation()} onTouchMove={(e) => e.stopPropagation()}>
+          <div
+            role="dialog"
+            aria-modal="false"
+            onClick={(e) => e.stopPropagation()}
+            onTouchStart={(e) => e.stopPropagation()}
+            onTouchMove={(e) => e.stopPropagation()}
+            aria-label={displaySymbol(mobileActionTarget.symbol)}
+            data-testid="mobile-watchlist-action-modal"
+            className="fixed pointer-events-auto w-[min(320px,calc(100vw-24px))] bg-card border border-border rounded-xl shadow-2xl overflow-hidden flex flex-col"
+            style={{
+              left: Math.max(12, Math.min(
+                mobileActionTarget.anchorRect?.left ?? 12,
+                window.innerWidth - Math.min(320, window.innerWidth - 24) - 12
+              )),
+              ...(mobileActionTarget.placement === "above"
+                ? { top: (mobileActionTarget.anchorRect?.top ?? 100) - 8, transform: "translateY(-100%)" }
+                : { top: (mobileActionTarget.anchorRect?.bottom ?? 100) + 8 }),
+              maxHeight: Math.max(160, Math.min(
+                window.innerHeight * 0.6,
+                mobileActionTarget.placement === "above"
+                  ? (mobileActionTarget.anchorRect?.top ?? 100) - 16
+                  : window.innerHeight - (mobileActionTarget.anchorRect?.bottom ?? 100) - 16
+              )),
+            }}
+          >
+            <div className="px-4 py-3 border-b border-border text-left">
+              <div className="text-[13px] font-semibold flex items-center justify-between">
+                <span>{displaySymbol(mobileActionTarget.symbol)}</span>
+                {mobileActionTarget.quote?.price != null && (
+                  <span className="text-[13px] font-normal tabular-nums text-muted-foreground">
                     {fmtPrice(mobileActionTarget.quote.price)}
                   </span>
                 )}
-              </SheetTitle>
-            </SheetHeader>
-
+              </div>
+            </div>
             <div className="p-2 flex flex-col gap-1 overflow-y-auto">
               {!mobileSubMenu && (
                 <>
@@ -888,7 +1118,7 @@ export const Watchlist = ({
                       setMobileActionTarget(null);
                       onAdd(section, index + 1);
                     }}
-                    className="w-full flex items-center gap-3 px-3.5 py-3 rounded-lg text-sm text-foreground hover:bg-muted active:bg-muted/80 text-left transition-colors"
+                    className="w-full flex items-center gap-3 px-3.5 py-3 rounded-lg text-[13px] text-foreground hover:bg-muted active:bg-muted/80 text-left transition-colors"
                   >
                     <Plus size={18} className="text-primary shrink-0" />
                     <span>{t("watchlist.addSymbol")}</span>
@@ -902,7 +1132,7 @@ export const Watchlist = ({
                       setMobileActionTarget(null);
                       onAddSection(undefined, section, index);
                     }}
-                    className="w-full flex items-center gap-3 px-3.5 py-3 rounded-lg text-sm text-foreground hover:bg-muted active:bg-muted/80 text-left transition-colors"
+                    className="w-full flex items-center gap-3 px-3.5 py-3 rounded-lg text-[13px] text-foreground hover:bg-muted active:bg-muted/80 text-left transition-colors"
                   >
                     <FolderPlus size={18} className="text-muted-foreground shrink-0" />
                     <span>{t("watchlist.addSection")}</span>
@@ -917,7 +1147,7 @@ export const Watchlist = ({
                         setMobileActionTarget(null);
                         onAddAlert(symbol, quote?.price);
                       }}
-                      className="w-full flex items-center gap-3 px-3.5 py-3 rounded-lg text-sm text-foreground hover:bg-muted active:bg-muted/80 text-left transition-colors"
+                      className="w-full flex items-center gap-3 px-3.5 py-3 rounded-lg text-[13px] text-foreground hover:bg-muted active:bg-muted/80 text-left transition-colors"
                     >
                       <Bell size={18} className="text-muted-foreground shrink-0" />
                       <span>{t("alerts.createAlertOn")} {displaySymbol(mobileActionTarget?.symbol)}</span>
@@ -930,7 +1160,7 @@ export const Watchlist = ({
                         type="button"
                         data-testid="mobile-action-add-to-list-trigger"
                         onClick={() => setMobileSubMenu("addToList")}
-                        className="w-full flex items-center justify-between px-3.5 py-3 rounded-lg text-sm text-foreground hover:bg-muted active:bg-muted/80 text-left transition-colors"
+                        className="w-full flex items-center justify-between px-3.5 py-3 rounded-lg text-[13px] text-foreground hover:bg-muted active:bg-muted/80 text-left transition-colors"
                       >
                         <div className="flex items-center gap-3">
                           <ListPlus size={18} className="text-muted-foreground shrink-0" />
@@ -943,7 +1173,7 @@ export const Watchlist = ({
                         type="button"
                         data-testid="mobile-action-move-to-list-trigger"
                         onClick={() => setMobileSubMenu("moveToList")}
-                        className="w-full flex items-center justify-between px-3.5 py-3 rounded-lg text-sm text-foreground hover:bg-muted active:bg-muted/80 text-left transition-colors"
+                        className="w-full flex items-center justify-between px-3.5 py-3 rounded-lg text-[13px] text-foreground hover:bg-muted active:bg-muted/80 text-left transition-colors"
                       >
                         <div className="flex items-center gap-3">
                           <FolderOutput size={18} className="text-muted-foreground shrink-0" />
@@ -964,7 +1194,7 @@ export const Watchlist = ({
                       setMobileActionTarget(null);
                       onRemove(sym);
                     }}
-                    className="w-full flex items-center gap-3 px-3.5 py-3 rounded-lg text-sm text-destructive hover:bg-destructive/10 active:bg-destructive/20 text-left transition-colors font-medium"
+                    className="w-full flex items-center gap-3 px-3.5 py-3 rounded-lg text-[13px] text-destructive hover:bg-destructive/10 active:bg-destructive/20 text-left transition-colors font-medium"
                   >
                     <Trash2 size={18} className="text-destructive shrink-0" />
                     <span>{t("watchlist.remove")}</span>
@@ -992,7 +1222,7 @@ export const Watchlist = ({
                         setMobileSubMenu(null);
                         onAddToList(sym, l.id);
                       }}
-                      className="w-full flex items-center gap-3 px-3.5 py-3 rounded-lg text-sm text-foreground hover:bg-muted active:bg-muted/80 text-left transition-colors"
+                      className="w-full flex items-center gap-3 px-3.5 py-3 rounded-lg text-[13px] text-foreground hover:bg-muted active:bg-muted/80 text-left transition-colors"
                     >
                       <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: l.color }} />
                       <span className="truncate">{l.name}</span>
@@ -1021,7 +1251,7 @@ export const Watchlist = ({
                         setMobileSubMenu(null);
                         onMoveToList(sym, l.id);
                       }}
-                      className="w-full flex items-center gap-3 px-3.5 py-3 rounded-lg text-sm text-foreground hover:bg-muted active:bg-muted/80 text-left transition-colors"
+                      className="w-full flex items-center gap-3 px-3.5 py-3 rounded-lg text-[13px] text-foreground hover:bg-muted active:bg-muted/80 text-left transition-colors"
                     >
                       <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: l.color }} />
                       <span className="truncate">{l.name}</span>
@@ -1030,9 +1260,10 @@ export const Watchlist = ({
                 </div>
               )}
             </div>
-          </SheetContent>
-        </Sheet>
+          </div>
+        </div>
       )}
+
     </div>
   );
 };

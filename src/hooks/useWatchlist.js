@@ -1,11 +1,8 @@
+import { BACKEND_URL } from "@/lib/backendUrl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 
-const USER_API = `${process.env.REACT_APP_BACKEND_URL}/api/user/watchlists`;
-
-const KEY = "tv-clone-watchlists-v2";
-const OLD_KEY = "tv-clone-watchlist-v1";
-const EXT_HOURS_KEY = "tv-clone-ext-hours-v1";
+const USER_API = `${BACKEND_URL}/api/user/watchlists`;
 
 export const LIST_COLORS = [
   "#f23645",
@@ -23,6 +20,14 @@ export const LIST_COLORS = [
   "#8bc34a",
   "#ff5722",
 ];
+
+const applyListPalette = (state) => ({
+  ...state,
+  lists: state.lists.map((list, index) => ({
+    ...list,
+    color: LIST_COLORS.includes(list.color) ? list.color : LIST_COLORS[index % LIST_COLORS.length],
+  })),
+});
 
 export const coalesceSections = (sections) => {
   if (!sections || !sections.length) return [];
@@ -55,85 +60,138 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 const defaultState = (mainSections) => ({
   activeId: "main",
   lists: [
-    { id: "main", name: "Main List", color: "#f23645", sections: mainSections },
-    { id: uid(), name: "Crypto", color: "#ff9800", sections: [{ title: "Crypto", symbols: ["BTC-USD", "ETH-USD", "SOL-USD", "ADA-USD", "DOGE-USD", "AVAX-USD"] }] },
-    { id: uid(), name: "US Stocks", color: "#2962ff", sections: [{ title: "Stocks", symbols: ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA", "IBKR", "JPM", "NFLX"] }] },
+    { id: "main", name: "Main List", color: LIST_COLORS[0], sections: mainSections },
+    { id: uid(), name: "Crypto", color: LIST_COLORS[1], sections: [{ title: "Crypto", symbols: ["BTC-USD", "ETH-USD", "SOL-USD", "ADA-USD", "DOGE-USD", "AVAX-USD"] }] },
+    { id: uid(), name: "US Stocks", color: LIST_COLORS[2], sections: [{ title: "Stocks", symbols: ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA", "IBKR", "JPM", "NFLX"] }] },
   ],
 });
 
-const load = () => {
+export const createGuestDefaultState = () => ({
+  activeId: "us",
+  lists: [
+    {
+      id: "us",
+      name: "US Markets",
+      color: LIST_COLORS[0],
+      sections: [{
+        title: "US Equities & Indices",
+        symbols: ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "BRK-B", "JPM", "AVGO", "TSLA", "SPY", "QQQ", "^DJI", "^GSPC", "^IXIC"],
+      }],
+    },
+    {
+      id: "asia",
+      name: "Asia Markets",
+      color: LIST_COLORS[1],
+      sections: [{
+        title: "Asian Equities & Indices",
+        symbols: ["7203.T", "6758.T", "9984.T", "^N225", "005930.KS", "000660.KS", "0700.HK", "9988.HK", "0005.HK", "^HSI", "000001.SS", "000300.SS"],
+      }],
+    },
+    {
+      id: "europe",
+      name: "Europe Markets",
+      color: LIST_COLORS[2],
+      sections: [{
+        title: "European Equities & Indices",
+        symbols: ["ASML.AS", "SAP.DE", "MC.PA", "OR.PA", "AIR.PA", "SAN.PA", "NOVO-B.CO", "NESN.SW", "SIE.DE", "^STOXX50E", "^FCHI", "^GDAXI", "^FTSE"],
+      }],
+    },
+  ],
+});
+
+const userCacheKey = (userId) => `tv-clone-watchlists-user-v1:${userId}`;
+
+const isValidState = (value) =>
+  Boolean(value?.lists?.length) &&
+  value.lists.every((list) => list && Array.isArray(list.sections));
+
+const loadUserCache = (userId) => {
   try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed?.lists?.length) return parsed;
-    }
-    const old = localStorage.getItem(OLD_KEY);
-    return defaultState(old ? JSON.parse(old) : DEFAULT_WATCHLIST);
+    const raw = localStorage.getItem(userCacheKey(userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return isValidState(parsed) ? applyListPalette(parsed) : null;
   } catch (_) {
-    return defaultState(DEFAULT_WATCHLIST);
+    return null;
   }
 };
 
+const saveUserCache = (userId, value) => {
+  try {
+    localStorage.setItem(userCacheKey(userId), JSON.stringify(value));
+  } catch (_) {}
+};
+
 export const useWatchlist = (user, onRequireAuth) => {
-  const [state, setState] = useState(load);
-  const [showExtHours, setShowExtHours] = useState(() => {
-    try {
-      return localStorage.getItem(EXT_HOURS_KEY) === "true";
-    } catch (_) {
-      return false;
-    }
-  });
-
-  const toggleExtHours = useCallback(() => {
-    setShowExtHours((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem(EXT_HOURS_KEY, String(next));
-      } catch (_) {}
-      return next;
-    });
-  }, []);
-
   const userId = user?.user_id || null;
+  const authResolved = user !== undefined;
+  const [state, setState] = useState(() => (
+    userId ? loadUserCache(userId) || defaultState(DEFAULT_WATCHLIST) : createGuestDefaultState()
+  ));
   const syncedFor = useRef(null);
-  const [syncing, setSyncing] = useState(false);
+  const [syncing, setSyncing] = useState(user === undefined || Boolean(userId));
 
   useEffect(() => {
-    if (!userId) {
-      if (syncedFor.current) {
-        syncedFor.current = null;
-        setState(load());
-      }
+    if (user === undefined) {
+      setSyncing(true);
       return undefined;
     }
+
+    if (!userId) {
+      syncedFor.current = null;
+      setState(createGuestDefaultState());
+      setSyncing(false);
+      return undefined;
+    }
+
     if (syncedFor.current === userId) return undefined;
     let cancelled = false;
+    const cachedState = loadUserCache(userId);
+    const initialUserState = cachedState || defaultState(DEFAULT_WATCHLIST);
+    setState(initialUserState);
     setSyncing(true);
+
     (async () => {
       try {
         const { data } = await axios.get(USER_API);
         if (cancelled) return;
-        if (data.state?.lists?.length) setState(data.state);
-        else await axios.put(USER_API, { state });
+
+        if (isValidState(data?.state)) {
+          const serverState = applyListPalette(data.state);
+          setState(serverState);
+          saveUserCache(userId, serverState);
+        } else {
+          // A new account gets a clean default watchlist, never the guest's local data.
+          await axios.put(USER_API, { state: initialUserState });
+          saveUserCache(userId, initialUserState);
+        }
+      } catch (_) {
+        // Keep the account-scoped cache usable when the network is temporarily unavailable.
+        saveUserCache(userId, initialUserState);
+      }
+      if (!cancelled) {
         syncedFor.current = userId;
-      } catch (_) {}
-      if (!cancelled) setSyncing(false);
+        setSyncing(false);
+      }
     })();
+
     return () => {
       cancelled = true;
     };
-  }, [userId]);
+  }, [authResolved, userId]);
 
   useEffect(() => {
+    if (!authResolved) return undefined;
     if (!userId) {
-      localStorage.setItem(KEY, JSON.stringify(state));
+      // Guest watchlists are immutable defaults and must never read or write account-local storage.
       return undefined;
     }
     if (syncedFor.current !== userId) return undefined;
+
+    saveUserCache(userId, state);
     const t = setTimeout(() => axios.put(USER_API, { state }).catch(() => {}), 800);
     return () => clearTimeout(t);
-  }, [state, userId]);
+  }, [state, authResolved, userId]);
 
   const active = state.lists.find((l) => l.id === state.activeId) || state.lists[0];
   const allSymbols = useMemo(() => active.sections.flatMap((s) => s.symbols), [active]);
@@ -400,7 +458,5 @@ export const useWatchlist = (user, onRequireAuth) => {
     renameList,
     deleteList,
     syncing,
-    showExtHours,
-    toggleExtHours,
   };
 };

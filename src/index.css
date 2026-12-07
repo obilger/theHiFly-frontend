@@ -131,11 +131,19 @@ code {
     }
 }
 
-/* Vela Workspace Dropdown & Popover Menu Fixes */
+/* Desktop Vela dropdowns are rendered in a portal. Keep only the menu
+ * popper above the chart canvas; do not change pointer handling on dialog,
+ * backdrop, or mobile UI layers.
+ */
+body.vela-desktop-chart-ui .vela-ui-layer[id^="menu:"][id$=":popper"] {
+  z-index: 10000 !important;
+  pointer-events: none !important;
+}
+
+/* Vela Workspace Dropdown & Popover Menu Fixes. */
 .vela-menu,
 .vela-popover,
-.vela-select-list,
-.vela-ui-layer {
+.vela-select-list {
   pointer-events: auto !important;
   z-index: 9999 !important;
 }
@@ -186,4 +194,68 @@ button.vela-widget-action.disabled {
   opacity: 0.45 !important;
   cursor: not-allowed !important;
   pointer-events: none !important;
+}
+
+/*
+ * Keep editable controls at 16px. iOS Safari/WebView automatically zooms
+ * focused inputs whose computed font size is smaller than 16px.
+ */
+input,
+textarea,
+select,
+[contenteditable="true"],
+[role="textbox"] {
+  font-size: 16px !important;
+}
+
+/* Use a consistent 16px type size for every menu system used by the app. */
+[role="menu"],
+[role="menuitem"],
+[role="menuitemcheckbox"],
+[role="menuitemradio"],
+[role="listbox"],
+[role="option"],
+.vela-menu,
+.vela-menu-item,
+.vela-select-list,
+.vela-select-item,
+[data-radix-menu-content],
+[data-radix-dropdown-menu-content],
+[data-radix-context-menu-content],
+[data-radix-select-content],
+[cmdk-item],
+[cmdk-group-heading],
+[role="menu"] *,
+[role="listbox"] *,
+.vela-menu *,
+.vela-select-list *,
+[data-radix-menu-content] *,
+[data-radix-dropdown-menu-content] *,
+[data-radix-context-menu-content] *,
+[data-radix-select-content] *,
+[cmdk-item] * {
+  font-size: 16px !important;
+}
+
+/*
+ * Consistent 16px typography for visible labels and button text.
+ * This covers the watchlist long-press action panels and the alert dialog,
+ * whose Tailwind text-[13px] utilities are otherwise smaller than inputs.
+ */
+button,
+label,
+[data-testid="alert-dialog"] *,
+[data-testid="mobile-watchlist-action-modal"] *,
+[data-testid="mobile-watchlist-section-action-modal"] *,
+[data-radix-context-menu-content] *,
+[data-radix-context-menu-content] * *,
+[data-radix-popper-content-wrapper] [role="menuitem"],
+[data-radix-popper-content-wrapper] [role="menuitem"] * {
+  font-size: 16px !important;
+}
+
+/* Vela chart Settings dialog (opened from the Chart tab):
+   apply 16px to its labels, controls, and action text as well. */
+.vela-ui-layer * {
+  font-size: 16px !important;
 }

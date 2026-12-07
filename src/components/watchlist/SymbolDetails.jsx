@@ -2,11 +2,11 @@ import { displaySymbol, fmtChange, fmtPct, fmtPrice } from "@/lib/format";
 import { C } from "@/lib/chartTheme";
 import { useTranslation } from "@/i18n/LanguageContext";
 
-export const SymbolDetails = ({ symbol, meta, quote, showExtHours = false }) => {
+export const SymbolDetails = ({ symbol, meta, quote }) => {
   const { t } = useTranslation();
-  // Extended hours data applies outside regular session (PRE, POST, CLOSED)
-  const isExtSession = quote?.marketState !== "REGULAR";
-  const isExt = showExtHours && isExtSession;
+  // Only PRE and POST are actual extended trading sessions; CLOSED is not.
+  const isExtSession = quote?.marketState === "PRE" || quote?.marketState === "POST";
+  const isExt = isExtSession;
   const useExt = isExt && quote?.extPrice != null && quote.extPrice !== quote.price;
 
   const displayPrice = useExt ? quote.extPrice : (quote?.price ?? meta?.price);

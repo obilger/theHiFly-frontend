@@ -10,7 +10,7 @@ let mockSearch = "";
 jest.mock("react-router-dom", () => ({
   useLocation: () => ({ pathname: "/auth/verify", search: mockSearch }),
   useNavigate: () => mockNavigate,
-}), { virtual: true });
+}));
 
 jest.mock("axios");
 

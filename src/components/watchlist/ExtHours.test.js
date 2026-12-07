@@ -17,7 +17,7 @@ describe("Extended hours calculations and display logic", () => {
 
   test("computes extended hours variation for Watchlist row in PRE or POST", () => {
     const isStockOrEtf = quoteExt.type === "EQUITY" || quoteExt.type === "ETF";
-    const isExtSession = quoteExt.marketState !== "REGULAR";
+    const isExtSession = quoteExt.marketState === "PRE" || quoteExt.marketState === "POST";
     const extSessionPct = quoteExt.extSessionChangePercent ?? quoteExt.extChangePercent;
     const extSessionChg = quoteExt.extSessionChange ?? quoteExt.extChange;
     const hasExt = isStockOrEtf && isExtSession && extSessionPct != null;
@@ -31,25 +31,23 @@ describe("Extended hours calculations and display logic", () => {
     expect(extSessionChg).toBe(0.18);
   });
 
-  test("persists extended hours variation display when marketState is CLOSED", () => {
+  test("does not display extended hours variation when marketState is CLOSED", () => {
     const closedQuote = {
       ...quoteExt,
       marketState: "CLOSED",
     };
     const isStockOrEtf = closedQuote.type === "EQUITY" || closedQuote.type === "ETF";
-    const isExtSession = closedQuote.marketState !== "REGULAR";
+    const isExtSession = closedQuote.marketState === "PRE" || closedQuote.marketState === "POST";
     const extSessionPct = closedQuote.extSessionChangePercent ?? closedQuote.extChangePercent;
     const hasExt = isStockOrEtf && isExtSession && extSessionPct != null;
 
-    expect(hasExt).toBe(true);
+    expect(hasExt).toBe(false);
     expect(extSessionPct).toBe(0.12);
-    expect(fmtPct(extSessionPct)).toBe("+0,12 %");
   });
 
   test("computes extended hours variation for SymbolDetails", () => {
-    const isExtSession = quoteExt.marketState !== "REGULAR";
-    const showExtHours = true;
-    const isExt = showExtHours && isExtSession;
+    const isExtSession = quoteExt.marketState === "PRE" || quoteExt.marketState === "POST";
+    const isExt = isExtSession;
     const useExt = isExt && quoteExt.extPrice != null && quoteExt.extPrice !== quoteExt.price;
 
     const displayPrice = useExt ? quoteExt.extPrice : quoteExt.price;
@@ -81,7 +79,7 @@ describe("Extended hours calculations and display logic", () => {
     };
 
     const isStockOrEtf = legacyQuote.type === "EQUITY" || legacyQuote.type === "ETF";
-    const isExtSession = legacyQuote.marketState !== "REGULAR";
+    const isExtSession = legacyQuote.marketState === "PRE" || legacyQuote.marketState === "POST";
     const extSessionPct = legacyQuote.extSessionChangePercent ?? legacyQuote.extChangePercent;
     const extSessionChg = legacyQuote.extSessionChange ?? legacyQuote.extChange;
     const hasExt = isStockOrEtf && isExtSession && extSessionPct != null;
@@ -98,7 +96,7 @@ describe("Extended hours calculations and display logic", () => {
     };
 
     const isStockOrEtf = regularQuote.type === "EQUITY" || regularQuote.type === "ETF";
-    const isExtSession = regularQuote.marketState !== "REGULAR";
+    const isExtSession = regularQuote.marketState === "PRE" || regularQuote.marketState === "POST";
     const extSessionPct = regularQuote.extSessionChangePercent ?? regularQuote.extChangePercent;
     const hasExt = isStockOrEtf && isExtSession && extSessionPct != null;
 
@@ -113,7 +111,7 @@ describe("Extended hours calculations and display logic", () => {
     };
 
     const isStockOrEtf = cryptoQuote.type === "EQUITY" || cryptoQuote.type === "ETF";
-    const isExtSession = cryptoQuote.marketState !== "REGULAR";
+    const isExtSession = cryptoQuote.marketState === "PRE" || cryptoQuote.marketState === "POST";
     const extSessionPct = cryptoQuote.extSessionChangePercent ?? cryptoQuote.extChangePercent;
     const hasExt = isStockOrEtf && isExtSession && extSessionPct != null;
 

@@ -1,9 +1,10 @@
+import { BACKEND_URL } from "@/lib/backendUrl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { toast } from "sonner";
 import { displaySymbol, fmtPrice } from "@/lib/format";
 
-const API = `${process.env.REACT_APP_BACKEND_URL}/api/alerts`;
+const API = `${BACKEND_URL}/api/alerts`;
 
 const beep = () => {
   try {
@@ -36,30 +37,30 @@ export const useAlerts = (quotes, userId) => {
     refresh();
   }, [refresh, userId]);
 
-  const create = async (payload) => {
+  const create = useCallback(async (payload) => {
     const { data } = await axios.post(API, payload);
     setAlerts((a) => [data, ...a]);
-    const targetStr = data.target && data.target !== "Price" ? `${data.target} ` : "";
+    const targetStr = data.target && data.target !== "Price" ? data.target + " " : "";
     const condLabel = data.condition === "above" ? "crossing up" : data.condition === "below" ? "crossing down" : "crossing";
-    toast.success(`Alert created: ${displaySymbol(data.symbol)} ${targetStr}${condLabel} ${fmtPrice(data.price)}`);
+    toast.success("Alert created: " + displaySymbol(data.symbol) + " " + targetStr + condLabel + " " + fmtPrice(data.price));
     return data;
-  };
+  }, []);
 
-  const update = async (id, patch) => {
-    const { data } = await axios.put(`${API}/${id}`, patch);
+  const update = useCallback(async (id, patch) => {
+    const { data } = await axios.put(API + "/" + id, patch);
     setAlerts((a) => a.map((x) => (x.id === id ? data : x)));
     return data;
-  };
+  }, []);
 
-  const remove = async (id) => {
-    await axios.delete(`${API}/${id}`);
+  const remove = useCallback(async (id) => {
+    await axios.delete(API + "/" + id);
     setAlerts((a) => a.filter((x) => x.id !== id));
-  };
+  }, []);
 
-  const reset = async (id) => {
-    const { data } = await axios.post(`${API}/${id}/reset`);
+  const reset = useCallback(async (id) => {
+    const { data } = await axios.post(API + "/" + id + "/reset");
     setAlerts((a) => a.map((x) => (x.id === id ? data : x)));
-  };
+  }, []);
 
   useEffect(() => {
     const fire = async (alert, price) => {

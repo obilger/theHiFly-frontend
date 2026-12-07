@@ -1,6 +1,22 @@
-import { coalesceSections } from "./useWatchlist";
+import { coalesceSections, createGuestDefaultState } from "./useWatchlist";
 
 describe("useWatchlist helper functions & insertion logic", () => {
+  test("guest defaults contain separate representative US, Asia and Europe lists", () => {
+    const state = createGuestDefaultState();
+
+    expect(state.activeId).toBe("us");
+    expect(state.lists.map((list) => list.name)).toEqual([
+      "US Markets",
+      "Asia Markets",
+      "Europe Markets",
+    ]);
+    expect(state.lists.map((list) => list.id)).toEqual(["us", "asia", "europe"]);
+    expect(state.lists.every((list) => list.sections.length > 0)).toBe(true);
+    expect(state.lists.find((list) => list.id === "us").sections[0].symbols).toContain("AAPL");
+    expect(state.lists.find((list) => list.id === "asia").sections[0].symbols).toContain("7203.T");
+    expect(state.lists.find((list) => list.id === "europe").sections[0].symbols).toContain("ASML.AS");
+  });
+
   test("coalesceSections merges consecutive unsectioned blocks", () => {
     expect(coalesceSections([])).toEqual([]);
     expect(coalesceSections([{ title: "", symbols: ["USDEUR"] }, { title: "", symbols: ["MSTR"] }]))

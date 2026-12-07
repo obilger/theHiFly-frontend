@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { TrendingUp, ArrowRight, Globe, Github, Clock } from "lucide-react";
+import { TrendingUp, ArrowRight, Globe, Github, Clock, Sun, Moon } from "lucide-react";
+import "./public-theme.css";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { AuthDialog } from "@/components/auth/AuthDialog";
@@ -26,6 +27,42 @@ export default function PublicLayout({ children }) {
   const { t, lang, setLang } = useTranslation();
   const [authOpen, setAuthOpen] = useState(false);
   const [authTab, setAuthTab] = useState("login");
+  const [publicTheme, setPublicTheme] = useState(() => {
+    try {
+      const savedTheme = window.localStorage.getItem("thehifly-public-theme-choice");
+      if (savedTheme === "light" || savedTheme === "dark") return savedTheme;
+    } catch {
+      // Fall back to the browser preference when storage is unavailable.
+    }
+    return window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  });
+
+  // Follow the browser/OS theme until the visitor explicitly chooses one.
+  useEffect(() => {
+    const mediaQuery = window.matchMedia?.("(prefers-color-scheme: light)");
+    if (!mediaQuery) return undefined;
+    const syncWithSystem = (event) => {
+      try {
+        if (!window.localStorage.getItem("thehifly-public-theme-choice")) {
+          setPublicTheme(event.matches ? "light" : "dark");
+        }
+      } catch {
+        setPublicTheme(event.matches ? "light" : "dark");
+      }
+    };
+    mediaQuery.addEventListener?.("change", syncWithSystem);
+    return () => mediaQuery.removeEventListener?.("change", syncWithSystem);
+  }, []);
+
+  const togglePublicTheme = () => {
+    const nextTheme = publicTheme === "dark" ? "light" : "dark";
+    setPublicTheme(nextTheme);
+    try {
+      window.localStorage.setItem("thehifly-public-theme-choice", nextTheme);
+    } catch {
+      // The selection remains active for this session.
+    }
+  };
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
 
@@ -78,10 +115,10 @@ export default function PublicLayout({ children }) {
   return (
     <>
       <PublicSeo />
-      <div className="min-h-screen bg-[#131722] text-[#d1d4dc] font-sans selection:bg-[#2962ff] selection:text-white flex flex-col">
+      <div data-public-theme={publicTheme} className="public-site min-h-screen bg-[#131722] text-[#d1d4dc] font-sans selection:bg-[#2962ff] selection:text-white flex flex-col">
       {/* ── Top Announcement Banner when signups closed ────────────────── */}
       {config?.signup_enabled === false && (
-        <div className="bg-gradient-to-r from-red-950/90 via-red-900/80 to-red-950/90 border-b border-red-500/30 px-4 py-2 text-xs text-red-200">
+        <div data-testid="public-waitlist-banner" className="bg-gradient-to-r from-red-950/90 via-red-900/80 to-red-950/90 border-b border-red-500/30 px-4 py-2 text-xs text-red-200">
           <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-center sm:text-left">
               <span className="w-2 h-2 rounded-full bg-red-400 animate-pulse shrink-0"></span>
@@ -132,6 +169,18 @@ export default function PublicLayout({ children }) {
 
           {/* Action CTAs & Language Switcher */}
           <div className="flex items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              data-testid="public-theme-toggle"
+              onClick={togglePublicTheme}
+              aria-label={publicTheme === "dark" ? t("settings.lightTheme") || "Switch to light theme" : t("settings.darkTheme") || "Switch to dark theme"}
+              aria-pressed={publicTheme === "light"}
+              title={publicTheme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+              className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[#363a45]/50 bg-[#2a2e39]/60 text-[#d1d4dc] hover:bg-[#2a2e39] transition-colors"
+            >
+              {publicTheme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+
             {/* Language Switcher Dropdown */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

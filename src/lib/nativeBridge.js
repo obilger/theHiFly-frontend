@@ -12,6 +12,23 @@ export const isNativeMobileApp = () => {
   );
 };
 
+export const triggerNativeHaptic = () => {
+  if (typeof window === 'undefined') return false;
+  if (window.ReactNativeWebView?.postMessage) {
+    try {
+      window.ReactNativeWebView.postMessage(JSON.stringify({
+        type: 'HAPTIC_IMPACT',
+        payload: { style: 'light' },
+      }));
+      return true;
+    } catch (_) {}
+  }
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try { return navigator.vibrate(35); } catch (_) {}
+  }
+  return false;
+};
+
 export const getNativePlatform = () => {
   if (typeof window === 'undefined') return null;
   if (window.THEHIFLY_NATIVE_PLATFORM) return window.THEHIFLY_NATIVE_PLATFORM;

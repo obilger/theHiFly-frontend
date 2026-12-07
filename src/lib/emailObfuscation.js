@@ -1,3 +1,4 @@
+import { BACKEND_URL } from "@/lib/backendUrl";
 import axios from "axios";
 
 /**
@@ -13,7 +14,7 @@ let cachedDpoEmail = null;
 export async function fetchSupportEmail() {
   if (cachedEmail && cachedDpoEmail) return cachedEmail;
   try {
-    const backendUrl = process.env.REACT_APP_BACKEND_URL || "http://localhost:8000";
+    const backendUrl = BACKEND_URL;
     const res = await axios.get(`${backendUrl}/api/support/config`);
     if (res.data?.support_email) {
       cachedEmail = res.data.support_email.trim();

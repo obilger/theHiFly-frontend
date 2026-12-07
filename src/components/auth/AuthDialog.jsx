@@ -7,12 +7,12 @@ import { formatApiError, useAuth } from "@/hooks/useAuth";
 import { useTranslation } from "@/i18n/LanguageContext";
 import { useLocation } from "react-router-dom";
 
-const inputCls = "w-full h-9 rounded bg-[#131722] border border-[#2a2e39] focus:border-[#2962ff] outline-none px-3 text-[#d1d4dc] placeholder:text-[#787b86] text-[13px]";
-const tabCls = "flex-1 data-[state=active]:bg-transparent data-[state=active]:text-[#2962ff] data-[state=active]:shadow-none text-[#b2b5be] rounded-none border-b-2 border-transparent data-[state=active]:border-[#2962ff]";
+const inputCls = "w-full h-12 rounded bg-background border border-border focus:border-[#2962ff] outline-none px-3 text-foreground placeholder:text-muted-foreground text-[17px]";
+const tabCls = "flex-1 data-[state=active]:bg-transparent data-[state=active]:text-[#2962ff] data-[state=active]:shadow-none text-muted-foreground rounded-none border-b-2 border-transparent data-[state=active]:border-[#2962ff]";
 
 const GoogleButton = ({ onClick, text }) => (
-  <button type="button" onClick={onClick} data-testid="google-login-button" className="w-full h-9 rounded border border-[#2a2e39] hover:bg-[#2a2e39] flex items-center justify-center gap-2 text-[13px] font-medium text-[#d1d4dc]">
-    <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true">
+  <button type="button" onClick={onClick} data-testid="google-login-button" className="w-full h-12 rounded border border-border hover:bg-muted flex items-center justify-center gap-2 text-[17px] font-medium text-foreground">
+    <svg width="22" height="22" viewBox="0 0 48 48" aria-hidden="true">
       <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.5l6.7-6.7C35.6 2.6 30.2 0 24 0 14.6 0 6.5 5.4 2.6 13.3l7.8 6C12.3 13.6 17.7 9.5 24 9.5z" />
       <path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z" />
       <path fill="#FBBC05" d="M10.4 28.7A14.5 14.5 0 0 1 9.5 24c0-1.6.3-3.2.8-4.7l-7.8-6A24 24 0 0 0 0 24c0 3.9.9 7.5 2.6 10.7l7.8-6z" />
@@ -23,12 +23,28 @@ const GoogleButton = ({ onClick, text }) => (
 );
 
 export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", onSuccess }) => {
-  const { login, register, resendVerification, forgotPassword, resetPassword, loginWithGoogle, joinWaitlist, config } = useAuth();
+  const { user, login, register, resendVerification, forgotPassword, resetPassword, loginWithGoogle, joinWaitlist, config } = useAuth();
   const location = useLocation();
   const { t, lang } = useTranslation();
+  const [dialogTheme, setDialogTheme] = useState(() =>
+    typeof window !== "undefined" && window.localStorage.getItem("app-theme") === "light" ? "light" : "dark"
+  );
+  useEffect(() => {
+    if (open && typeof window !== "undefined") {
+      setDialogTheme(window.localStorage.getItem("app-theme") === "light" ? "light" : "dark");
+    }
+  }, [open]);
   const [view, setView] = useState("auth"); // "auth" | "forgot" | "reset_sent" | "reset"
   const [tab, setTab] = useState(initialTab || "login");
   useEffect(() => { if (open && initialTab) setTab(initialTab); }, [open, initialTab]);
+
+  // OAuth callbacks update the shared auth context asynchronously, including native WebView callbacks.
+  // Close the dialog as soon as the authenticated session is available.
+  useEffect(() => {
+    if (!open || !user) return;
+    onOpenChange(false);
+    onSuccess?.(user);
+  }, [open, user, onOpenChange, onSuccess]);
   const [form, setForm] = useState({ email: "", password: "", name: "" });
   const [waitlistFullName, setWaitlistFullName] = useState("");
   const [waitlistSuccess, setWaitlistSuccess] = useState(false);
@@ -205,32 +221,32 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
 
   return (
     <Dialog open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) { setError(null); setPendingEmail(null); setView("auth"); setWaitlistSuccess(false); setWaitlistFullName(""); } }}>
-      <DialogContent className="bg-[#1e222d] border-[#2a2e39] text-[#d1d4dc] max-w-sm p-0 gap-0" data-testid="auth-dialog">
-        <div className="px-4 h-12 flex items-center border-b border-[#2a2e39]">
-          <DialogTitle className="text-[14px] font-semibold">{t("auth.myAccount")}</DialogTitle>
+      <DialogContent className={`${dialogTheme === "light" ? "light" : ""} bg-card border-border text-foreground max-w-sm p-0 gap-0`} data-testid="auth-dialog">
+        <div className="px-4 h-12 flex items-center border-b border-border">
+          <DialogTitle className="text-[18px] font-semibold">{t("auth.myAccount")}</DialogTitle>
         </div>
         {message && (
-          <div className="bg-[#2962ff]/10 border-b border-[#2962ff]/20 px-4 py-2.5 text-[12px] text-[#2962ff] font-medium">
+          <div className="bg-[#2962ff]/10 border-b border-[#2962ff]/20 px-4 py-2.5 text-[16px] text-[#2962ff] font-medium">
             {message}
           </div>
         )}
         {pendingEmail ? (
           <div className="p-5 space-y-3 text-center" data-testid="verify-pending">
-            <MailCheck size={32} className="mx-auto text-[#089981]" />
-            <p className="text-[13px]">
+            <MailCheck size={34} className="mx-auto text-[#089981]" />
+            <p className="text-[17px]">
               {t("auth.confirmationSentTo", { email: "__EMAIL__" }).split("__EMAIL__")[0]}
               <strong className="font-semibold text-foreground">{pendingEmail}</strong>
               {t("auth.confirmationSentTo", { email: "__EMAIL__" }).split("__EMAIL__")[1] || ""}
             </p>
-            <p className="text-[12px] text-[#787b86]">{t("auth.confirmationInstructions")}</p>
-            <button type="button" onClick={resend} data-testid="resend-verification-button" className="text-[12px] text-[#2962ff] hover:underline">{t("auth.resendEmail")}</button>
+            <p className="text-[16px] text-muted-foreground">{t("auth.confirmationInstructions")}</p>
+            <button type="button" onClick={resend} data-testid="resend-verification-button" className="text-[16px] text-[#2962ff] hover:underline">{t("auth.resendEmail")}</button>
             <div>
-              <button type="button" onClick={() => { setPendingEmail(null); setTab("login"); setView("auth"); setError(null); }} data-testid="back-to-login-button" className="h-8 px-4 rounded bg-[#2962ff] text-white text-[12px] font-semibold">{t("auth.backToLogin")}</button>
+              <button type="button" onClick={() => { setPendingEmail(null); setTab("login"); setView("auth"); setError(null); }} data-testid="back-to-login-button" className="h-11 px-4 rounded bg-[#2962ff] text-white text-[16px] font-semibold">{t("auth.backToLogin")}</button>
             </div>
           </div>
         ) : view === "forgot" ? (
           <div className="p-4 space-y-3" onKeyDown={(e) => e.key === "Enter" && !busy && handleForgotPasswordSubmit()}>
-            <p className="text-[13px] text-[#b2b5be]">{t("auth.forgotPasswordDesc")}</p>
+            <p className="text-[17px] text-muted-foreground">{t("auth.forgotPasswordDesc")}</p>
             <input
               type="email"
               value={forgotEmail}
@@ -239,15 +255,15 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
               data-testid="forgot-email-input"
               className={inputCls}
             />
-            {error && <div className="text-[12px] text-[#f23645]" data-testid="auth-error">{error}</div>}
+            {error && <div className="text-[16px] text-[#f23645]" data-testid="auth-error">{error}</div>}
             <button
               type="button"
               onClick={handleForgotPasswordSubmit}
               disabled={busy || !forgotEmail.trim()}
               data-testid="forgot-submit-button"
-              className="w-full h-9 rounded bg-[#2962ff] hover:bg-[#1e53e5] disabled:opacity-50 text-white text-[13px] font-semibold flex items-center justify-center gap-2"
+              className="w-full h-12 rounded bg-[#2962ff] hover:bg-[#1e53e5] disabled:opacity-50 text-white text-[17px] font-semibold flex items-center justify-center gap-2"
             >
-              {busy && <Loader2 size={14} className="animate-spin" />}
+              {busy && <Loader2 size={16} className="animate-spin" />}
               {t("auth.sendResetLink")}
             </button>
             <div className="text-center pt-1">
@@ -255,7 +271,7 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
                 type="button"
                 onClick={() => { setView("auth"); setError(null); }}
                 data-testid="forgot-back-login-button"
-                className="text-[12px] text-[#2962ff] hover:underline"
+                className="text-[16px] text-[#2962ff] hover:underline"
               >
                 {t("auth.backToLogin")}
               </button>
@@ -263,15 +279,15 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
           </div>
         ) : view === "reset_sent" ? (
           <div className="p-5 space-y-3 text-center" data-testid="reset-sent">
-            <MailCheck size={32} className="mx-auto text-[#089981]" />
-            <p className="text-[13px] font-medium">{t("auth.resetLinkSent")}</p>
-            <p className="text-[12px] text-[#787b86]">{t("auth.resetInstructions", { email: forgotEmail })}</p>
+            <MailCheck size={34} className="mx-auto text-[#089981]" />
+            <p className="text-[17px] font-medium">{t("auth.resetLinkSent")}</p>
+            <p className="text-[16px] text-muted-foreground">{t("auth.resetInstructions", { email: forgotEmail })}</p>
             <div>
               <button
                 type="button"
                 onClick={() => { setView("auth"); setTab("login"); setError(null); }}
                 data-testid="reset-sent-back-button"
-                className="h-8 px-4 rounded bg-[#2962ff] text-white text-[12px] font-semibold"
+                className="h-11 px-4 rounded bg-[#2962ff] text-white text-[16px] font-semibold"
               >
                 {t("auth.backToLogin")}
               </button>
@@ -279,7 +295,7 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
           </div>
         ) : view === "reset" ? (
           <div className="p-4 space-y-3" onKeyDown={(e) => e.key === "Enter" && !busy && handleResetPasswordSubmit()}>
-            <p className="text-[13px] font-semibold text-[#d1d4dc]">{t("auth.forgotPasswordTitle")}</p>
+            <p className="text-[17px] font-semibold text-foreground">{t("auth.forgotPasswordTitle")}</p>
             <div className="relative">
               <input
                 type={showNewPassword ? "text" : "password"}
@@ -292,10 +308,10 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
               <button
                 type="button"
                 onClick={() => setShowNewPassword((s) => !s)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#787b86] hover:text-[#d1d4dc] transition-colors"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                 data-testid="toggle-reset-new-password"
               >
-                {showNewPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                {showNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
             </div>
             <div className="relative">
@@ -310,24 +326,24 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
               <button
                 type="button"
                 onClick={() => setShowConfirmPassword((s) => !s)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#787b86] hover:text-[#d1d4dc] transition-colors"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                 data-testid="toggle-reset-confirm-password"
               >
-                {showConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
             </div>
             {newPassword.length > 0 && (
-              <div className="space-y-1.5 p-2 rounded bg-[#131722] border border-[#2a2e39]" data-testid="password-strength-container">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-[#787b86]">{t("auth.strength")} :</span>
+              <div className="space-y-1.5 p-2 rounded bg-background border border-border" data-testid="password-strength-container">
+                <div className="flex items-center justify-between text-[15px]">
+                  <span className="text-muted-foreground">{t("auth.strength")} :</span>
                   <span style={{ color: resetPwdInfo.level.color }} className="font-semibold" data-testid="password-strength-label">{resetPwdInfo.level.label}</span>
                 </div>
-                <div className="h-1.5 w-full bg-[#2a2e39] rounded-full overflow-hidden">
+                <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
                   <div className="h-full transition-all duration-300" style={{ width: `${resetPwdInfo.level.percent}%`, backgroundColor: resetPwdInfo.level.color }} data-testid="password-strength-bar" />
                 </div>
-                <div className="grid grid-cols-2 gap-1 pt-1 text-[11px]">
+                <div className="grid grid-cols-2 gap-1 pt-1 text-[15px]">
                   {resetPwdInfo.checks.filter(c => c.active).map((c) => (
-                    <div key={c.key} className={`flex items-center gap-1 ${c.pass ? "text-[#089981]" : "text-[#787b86]"}`} data-testid={`pwd-rule-${c.key}`}>
+                    <div key={c.key} className={`flex items-center gap-1 ${c.pass ? "text-[#089981]" : "text-muted-foreground"}`} data-testid={`pwd-rule-${c.key}`}>
                       <span>{c.pass ? "✓" : "•"}</span>
                       <span>{c.label}</span>
                     </div>
@@ -335,21 +351,21 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
                 </div>
               </div>
             )}
-            {error && <div className="text-[12px] text-[#f23645]" data-testid="auth-error">{error}</div>}
+            {error && <div className="text-[16px] text-[#f23645]" data-testid="auth-error">{error}</div>}
             <button
               type="button"
               onClick={handleResetPasswordSubmit}
               disabled={busy || !newPassword || !confirmPassword}
               data-testid="reset-submit-button"
-              className="w-full h-9 rounded bg-[#2962ff] hover:bg-[#1e53e5] disabled:opacity-50 text-white text-[13px] font-semibold flex items-center justify-center gap-2"
+              className="w-full h-12 rounded bg-[#2962ff] hover:bg-[#1e53e5] disabled:opacity-50 text-white text-[17px] font-semibold flex items-center justify-center gap-2"
             >
-              {busy && <Loader2 size={14} className="animate-spin" />}
+              {busy && <Loader2 size={16} className="animate-spin" />}
               {t("auth.resetPasswordButton")}
             </button>
           </div>
         ) : (
           <Tabs value={tab} onValueChange={(v) => { setTab(v); setError(null); setWaitlistSuccess(false); }}>
-            <TabsList className="w-full rounded-none bg-transparent border-b border-[#2a2e39] h-10 px-2">
+            <TabsList className="w-full rounded-none bg-transparent border-b border-border h-11 px-2">
               <TabsTrigger value="login" data-testid="auth-tab-login" className={tabCls}>{t("auth.signIn")}</TabsTrigger>
               <TabsTrigger value="register" data-testid="auth-tab-register" className={tabCls}>
                 {config.signup_enabled === false ? t("auth.waitlistTitle") : t("auth.signUp")}
@@ -360,16 +376,16 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
                 /* Registration closed => Waitlist flow */
                 waitlistSuccess ? (
                   <div className="py-4 space-y-3 text-center" data-testid="waitlist-success-view">
-                    <MailCheck size={36} className="mx-auto text-[#089981]" />
-                    <h3 className="text-[14px] font-bold text-white">{t("auth.waitlistSuccessTitle")}</h3>
-                    <p className="text-[12px] text-[#b2b5be] leading-relaxed">
+                    <MailCheck size={38} className="mx-auto text-[#089981]" />
+                    <h3 className="text-[18px] font-bold text-foreground">{t("auth.waitlistSuccessTitle")}</h3>
+                    <p className="text-[16px] text-muted-foreground leading-relaxed">
                       {t("auth.waitlistSuccessDesc")}
                     </p>
                     <div className="pt-2">
                       <button
                         type="button"
                         onClick={() => { onOpenChange(false); setWaitlistSuccess(false); }}
-                        className="h-8 px-5 rounded bg-[#2962ff] hover:bg-[#1e53e5] text-white text-[12px] font-semibold transition"
+                        className="h-11 px-5 rounded bg-[#2962ff] hover:bg-[#1e53e5] text-white text-[16px] font-semibold transition"
                       >
                         {t("auth.waitlistClose")}
                       </button>
@@ -377,11 +393,11 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
                   </div>
                 ) : (
                   <div className="space-y-3" onKeyDown={(e) => e.key === "Enter" && !busy && handleJoinWaitlist()}>
-                    <div className="p-3 rounded-lg bg-red-950/40 border border-red-500/40 text-[12px] text-red-200 flex items-start gap-2.5">
-                      <Clock size={16} className="text-red-400 shrink-0 mt-0.5" />
+                    <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/30 text-[16px] text-destructive flex items-start gap-2.5">
+                      <Clock size={18} className="text-destructive shrink-0 mt-0.5" />
                       <div>
-                        <strong className="block text-red-300 font-semibold mb-0.5">{config.signup_disabled_message || t("auth.signupDisabled")}</strong>
-                        <p className="text-[11px] text-slate-300">{t("auth.waitlistDesc")}</p>
+                        <strong className="block text-destructive font-semibold mb-0.5">{config.signup_disabled_message || t("auth.signupDisabled")}</strong>
+                        <p className="text-[15px] text-muted-foreground">{t("auth.waitlistDesc")}</p>
                       </div>
                     </div>
 
@@ -401,16 +417,16 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
                       className={inputCls}
                     />
 
-                    {error && <div className="text-[12px] text-[#f23645]" data-testid="auth-error">{error}</div>}
+                    {error && <div className="text-[16px] text-[#f23645]" data-testid="auth-error">{error}</div>}
 
                     <button
                       type="button"
                       onClick={handleJoinWaitlist}
                       disabled={busy || !form.email.trim()}
                       data-testid="waitlist-submit-button"
-                      className="w-full h-9 rounded bg-[#2962ff] hover:bg-[#1e53e5] disabled:opacity-50 text-white text-[13px] font-semibold flex items-center justify-center gap-2"
+                      className="w-full h-12 rounded bg-[#2962ff] hover:bg-[#1e53e5] disabled:opacity-50 text-white text-[17px] font-semibold flex items-center justify-center gap-2"
                     >
-                      {busy && <Loader2 size={14} className="animate-spin" />}
+                      {busy && <Loader2 size={16} className="animate-spin" />}
                       {busy ? t("auth.waitlistSubmitting") : t("auth.waitlistSubmit")}
                     </button>
                   </div>
@@ -427,7 +443,7 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
                     }}
                     text={t("auth.continueWithGoogle")}
                   />
-                  <div className="flex items-center gap-2 text-[11px] text-[#787b86]"><span className="flex-1 h-px bg-[#2a2e39]" />{t("auth.orByEmail")}<span className="flex-1 h-px bg-[#2a2e39]" /></div>
+                  <div className="flex items-center gap-2 text-[15px] text-muted-foreground"><span className="flex-1 h-px bg-muted" />{t("auth.orByEmail")}<span className="flex-1 h-px bg-muted" /></div>
                   <TabsContent value="register" className="m-0 space-y-3">
                     <input value={form.name} onChange={set("name")} placeholder={t("auth.fullNameOptional")} data-testid="register-name-input" className={inputCls} />
                   </TabsContent>
@@ -444,14 +460,14 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
                     <button
                       type="button"
                       onClick={() => setShowPassword((s) => !s)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#787b86] hover:text-[#d1d4dc] transition-colors"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                       data-testid="toggle-auth-password"
                     >
-                      {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                      {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                     </button>
                   </div>
                   {tab === "login" && (
-                    <div className="flex justify-end text-[12px]">
+                    <div className="flex justify-end text-[16px]">
                       <button
                         type="button"
                         onClick={() => { setView("forgot"); setError(null); setForgotEmail(form.email); }}
@@ -463,17 +479,17 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
                     </div>
                   )}
                   {tab === "register" && form.password.length > 0 && (
-                    <div className="space-y-1.5 p-2 rounded bg-[#131722] border border-[#2a2e39]" data-testid="password-strength-container">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-[#787b86]">{t("auth.strength")} :</span>
+                    <div className="space-y-1.5 p-2 rounded bg-background border border-border" data-testid="password-strength-container">
+                      <div className="flex items-center justify-between text-[15px]">
+                        <span className="text-muted-foreground">{t("auth.strength")} :</span>
                         <span style={{ color: pwdInfo.level.color }} className="font-semibold" data-testid="password-strength-label">{pwdInfo.level.label}</span>
                       </div>
-                      <div className="h-1.5 w-full bg-[#2a2e39] rounded-full overflow-hidden">
+                      <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
                         <div className="h-full transition-all duration-300" style={{ width: `${pwdInfo.level.percent}%`, backgroundColor: pwdInfo.level.color }} data-testid="password-strength-bar" />
                       </div>
-                      <div className="grid grid-cols-2 gap-1 pt-1 text-[11px]">
+                      <div className="grid grid-cols-2 gap-1 pt-1 text-[15px]">
                         {pwdInfo.checks.filter(c => c.active).map((c) => (
-                          <div key={c.key} className={`flex items-center gap-1 ${c.pass ? "text-[#089981]" : "text-[#787b86]"}`} data-testid={`pwd-rule-${c.key}`}>
+                          <div key={c.key} className={`flex items-center gap-1 ${c.pass ? "text-[#089981]" : "text-muted-foreground"}`} data-testid={`pwd-rule-${c.key}`}>
                             <span>{c.pass ? "✓" : "•"}</span>
                             <span>{c.label}</span>
                           </div>
@@ -481,23 +497,23 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
                       </div>
                     </div>
                   )}
-                  {error && <div className="text-[12px] text-[#f23645]" data-testid="auth-error">{error}</div>}
+                  {error && <div className="text-[16px] text-[#f23645]" data-testid="auth-error">{error}</div>}
                   {tab === "register" && (
-                    <div className="space-y-1 pt-0.5 text-[12px] text-[#089981]" data-testid="register-perks">
+                    <div className="space-y-1 pt-0.5 text-[16px] text-[#089981]" data-testid="register-perks">
                       <div className="flex items-center gap-1.5" data-testid="perk-no-card">
-                        <Check size={14} className="shrink-0" />
+                        <Check size={16} className="shrink-0" />
                         <span>{t("auth.noCreditCardRequired")}</span>
                       </div>
                       {config?.trial_days > 0 && (
                         <div className="flex items-center gap-1.5" data-testid="perk-trial-days">
-                          <Check size={14} className="shrink-0" />
+                          <Check size={16} className="shrink-0" />
                           <span>{t("auth.trialDaysPeriod", { days: config.trial_days })}</span>
                         </div>
                       )}
                     </div>
                   )}
-                  <button type="button" onClick={submit} disabled={busy} data-testid="auth-submit-button" className="w-full h-9 rounded bg-[#2962ff] hover:bg-[#1e53e5] disabled:opacity-50 text-white text-[13px] font-semibold flex items-center justify-center gap-2">
-                    {busy && <Loader2 size={14} className="animate-spin" />}
+                  <button type="button" onClick={submit} disabled={busy} data-testid="auth-submit-button" className="w-full h-12 rounded bg-[#2962ff] hover:bg-[#1e53e5] disabled:opacity-50 text-white text-[17px] font-semibold flex items-center justify-center gap-2">
+                    {busy && <Loader2 size={16} className="animate-spin" />}
                     {tab === "login" ? t("auth.signIn") : t("auth.createAccount")}
                   </button>
                 </div>

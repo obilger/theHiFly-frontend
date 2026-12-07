@@ -18,7 +18,11 @@ export const AuthCallback = () => {
     const code = params.get("code");
     const state = params.get("state");
     const providerError = params.get("error");
-    const redirectUri = config.google_redirect_uri || `${window.location.origin}/auth/callback`;
+    // Keep callback exchange URI identical to the one used to start OAuth.
+    // Development must use the local frontend origin, not the backend production URI.
+    const redirectUri = process.env.NODE_ENV === "development"
+      ? `${window.location.origin}/auth/callback`
+      : (config.google_redirect_uri || `${window.location.origin}/auth/callback`);
 
     if (providerError) {
       localStorage.removeItem("thehifly_google_oauth_state");

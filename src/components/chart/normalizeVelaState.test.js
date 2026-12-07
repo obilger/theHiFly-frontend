@@ -7,7 +7,36 @@ jest.mock("@luxalgo/vela", () => ({ registerWidgetAction: jest.fn(() => jest.fn(
 jest.mock("@luxalgo/vela-pinets", () => ({ PineEngine: class {} }), { virtual: true });
 jest.mock("@/lib/format", () => ({ displaySymbol: (s) => s, fmtPrice: (p) => p }), { virtual: true });
 
-import { formatVelaSymbol, normalizeVelaState } from "./MainChart";
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import { VelaWorkspace } from "@luxalgo/vela/workspace";
+import { MainChart, formatVelaSymbol, normalizeVelaState } from "./MainChart";
+
+test("keeps Vela's bottom bar enabled for chart settings on mobile", () => {
+  const previousActEnvironment = global.IS_REACT_ACT_ENVIRONMENT;
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  VelaWorkspace.mockReturnValue({ cells: () => [], on: jest.fn(), destroy: jest.fn() });
+
+  try {
+    act(() => {
+      root.render(<MainChart isMobile symbol="BTC-USD" />);
+    });
+
+    const chartHost = container.querySelector('[data-testid="main-chart-container"]').firstElementChild;
+    expect(VelaWorkspace).toHaveBeenCalledTimes(1);
+    // Vela uses this option to mount its mobile toolbar, including Chart settings.
+    expect(VelaWorkspace).toHaveBeenCalledWith(
+      chartHost,
+      expect.objectContaining({ bottombar: true })
+    );
+  } finally {
+    act(() => root.unmount());
+    VelaWorkspace.mockReset();
+    global.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
+  }
+});
 
 describe("formatVelaSymbol and normalizeVelaState", () => {
   describe("formatVelaSymbol", () => {

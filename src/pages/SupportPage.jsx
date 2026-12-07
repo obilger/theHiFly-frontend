@@ -1,3 +1,4 @@
+import { BACKEND_URL } from "@/lib/backendUrl";
 import React, { useState, useEffect } from "react";
 import axios from "axios";
 import { Mail, Send, ShieldCheck } from "lucide-react";
@@ -32,7 +33,7 @@ export default function SupportPage() {
     e.preventDefault();
     setContactSending(true);
     setContactStatus(null);
-    const backendUrl = process.env.REACT_APP_BACKEND_URL || "http://localhost:8000";
+    const backendUrl = BACKEND_URL;
     try {
       const res = await axios.post(`${backendUrl}/api/support/contact`, {
         name: contactName,

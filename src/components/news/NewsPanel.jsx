@@ -114,7 +114,7 @@ const NewsCard = ({ item, onSelectNews }) => {
   );
 };
 
-export const NewsPanel = ({ symbol, onSelectNews, fontSize = "14" }) => {
+export const NewsPanel = ({ symbol, onSelectNews, fontSize = "14", mobileBottomNavClearance = false }) => {
   const { t } = useTranslation();
   const [category, setCategory] = useState("all");
   const [search, setSearch] = useState("");
@@ -154,7 +154,7 @@ export const NewsPanel = ({ symbol, onSelectNews, fontSize = "14" }) => {
   return (
     <div className="flex flex-col min-h-0 flex-1 bg-background text-foreground" data-testid="news-panel" data-font-scale style={{ fontSize: `${fontSize}px`, "--font-scale": Number(fontSize) / 12 }}>
       {/* Top Header */}
-      <div className="h-[38px] shrink-0 flex items-center px-2 gap-1.5 border-b border-border">
+      <div className="h-[38px] shrink-0 flex items-center px-2 gap-1.5 border-b border-border bg-card/55 backdrop-blur-xl">
         <Newspaper size={16} className="text-[#2962ff]" />
         <span className="text-[13px] font-semibold text-foreground flex-1">{t("news.title")}</span>
 
@@ -259,7 +259,7 @@ export const NewsPanel = ({ symbol, onSelectNews, fontSize = "14" }) => {
       </div>
 
       {/* News Feed List */}
-      <div className="flex-1 overflow-y-auto tv-scroll" data-testid="news-list">
+      <div className={`flex-1 overflow-y-auto tv-scroll ${mobileBottomNavClearance ? "pb-[calc(132px+env(safe-area-inset-bottom,0px))]" : ""}`} data-testid="news-list">
         {loading && !news.length ? (
           <div className="p-6 text-center text-xs text-muted-foreground space-y-2">
             <RefreshCw size={18} className="animate-spin mx-auto text-[#2962ff]" />

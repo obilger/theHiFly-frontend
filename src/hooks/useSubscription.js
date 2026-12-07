@@ -1,10 +1,11 @@
+import { BACKEND_URL } from "@/lib/backendUrl";
 import { useState, useEffect, useCallback, useRef } from "react";
 import axios from "axios";
 import { Purchases } from "@revenuecat/purchases-js";
 import { useAuth } from "./useAuth";
 import { isNativeMobileApp, getNativeOfferings } from "@/lib/nativeBridge";
 
-const API = `${process.env.REACT_APP_BACKEND_URL}/api/subscription`;
+const API = `${BACKEND_URL}/api/subscription`;
 
 export function useSubscription() {
   const { user } = useAuth();

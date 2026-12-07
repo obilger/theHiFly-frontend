@@ -39,7 +39,7 @@ function getDynamicCalendarEvents() {
   });
 }
 
-export const CalendarPanel = ({ fontSize = "14" }) => {
+export const CalendarPanel = ({ fontSize = "14", mobileBottomNavClearance = false }) => {
   const { t } = useTranslation();
   const [search, setSearch] = useState("");
   const [timeframeFilter, setTimeframeFilter] = useState("this_week");
@@ -99,7 +99,7 @@ export const CalendarPanel = ({ fontSize = "14" }) => {
   return (
     <div className="flex flex-col h-full bg-background text-foreground text-xs select-none" data-font-scale style={{ fontSize: `${fontSize}px`, "--font-scale": Number(fontSize) / 12 }}>
       {/* Header */}
-      <div className="p-3 border-b border-border flex items-center justify-between shrink-0">
+      <div className="p-3 border-b border-border flex items-center justify-between shrink-0 bg-card/55 backdrop-blur-xl">
         <div className="flex items-center gap-2">
           <Globe2 className="w-4 h-4 text-[#2962ff]" />
           <h2 className="font-semibold text-sm text-foreground">{t("calendar.title")}</h2>
@@ -177,7 +177,7 @@ export const CalendarPanel = ({ fontSize = "14" }) => {
       </div>
 
       {/* Events List */}
-      <div className="flex-1 overflow-y-auto tv-scroll p-2 space-y-2">
+      <div className={`flex-1 overflow-y-auto tv-scroll p-2 space-y-2 ${mobileBottomNavClearance ? "pb-[calc(132px+env(safe-area-inset-bottom,0px))]" : ""}`}>
         {filteredEvents.length === 0 ? (
           <div className="p-8 text-center text-muted-foreground flex flex-col items-center gap-2">
             <AlertCircle className="w-6 h-6 opacity-40" />

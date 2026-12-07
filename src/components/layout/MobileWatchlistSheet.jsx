@@ -21,8 +21,6 @@ export const MobileWatchlistSheet = ({
   onAddSection,
   onDeleteSection,
   onRenameSection,
-  showExtHours,
-  onToggleExtHours,
 }) => {
   const { t } = useTranslation();
 
@@ -55,12 +53,10 @@ export const MobileWatchlistSheet = ({
               onDeleteSection={onDeleteSection}
               onRenameSection={onRenameSection}
               allLists={lists?.lists || []}
-              showExtHours={showExtHours}
-              onToggleExtHours={onToggleExtHours}
             />
           </div>
           <div className="border-t border-border bg-[#131722] p-3 shrink-0 max-h-[220px] overflow-y-auto tv-scroll">
-            <SymbolDetails symbol={activeSymbol} quote={quotes[activeSymbol]} showExtHours={showExtHours} />
+            <SymbolDetails symbol={activeSymbol} quote={quotes[activeSymbol]} />
             <SymbolNews symbol={activeSymbol} />
           </div>
         </div>

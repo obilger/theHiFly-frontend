@@ -1,6 +1,6 @@
+import { BACKEND_URL } from "@/lib/backendUrl";
 import axios from "axios";
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || "http://localhost:8000";
 const API = `${BACKEND_URL}/api/market`;
 
 export const candleQuery = (params) => ({

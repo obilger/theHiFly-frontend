@@ -1,12 +1,10 @@
+import { BACKEND_URL } from "@/lib/backendUrl";
 import axios from "axios";
-
-const BACKEND_URL =
-  process.env.REACT_APP_BACKEND_URL || "http://localhost:8000";
 
 const requestPath = (config = {}) => {
   const rawUrl = config.url || "";
   try {
-    const url = new URL(rawUrl, config.baseURL || BACKEND_URL);
+    const url = new URL(rawUrl, config.baseURL || BACKEND_URL || window.location.origin);
     // Query strings are intentionally omitted to avoid logging sensitive values.
     return `${url.origin}${url.pathname}`;
   } catch {
@@ -19,7 +17,7 @@ if (
   !axios.__tradingChartsDiagnosticsInstalled
 ) {
   axios.__tradingChartsDiagnosticsInstalled = true;
-  console.info(`[TradingCharts] Backend API: ${BACKEND_URL}`);
+  console.info(`[TradingCharts] Backend API: ${BACKEND_URL || "same-origin /api proxy"}`);
 
   axios.interceptors.request.use((config) => {
     config.__tradingChartsStartedAt = Date.now();
@@ -56,7 +54,7 @@ if (
         console.error(
           `[TradingCharts API] ✕ ${method} ${requestPath(config)} — réseau indisponible ou CORS${elapsed}`,
           error.message,
-          `Backend configuré : ${BACKEND_URL}`
+          `Backend configuré : ${BACKEND_URL || "proxy same-origin"}`
         );
       }
       return Promise.reject(error);

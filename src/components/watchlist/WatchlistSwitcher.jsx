@@ -2,53 +2,53 @@ import { ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useTranslation } from "@/i18n/LanguageContext";
 
-export const WatchlistSwitcher = ({ lists, active, onSelect, onCreate, onRename, onDelete, dragging, onDropToList }) => {
+export const WatchlistSwitcher = ({ lists, active, onSelect, onCreate, onRename, onDelete, dragging, onDropToList, compact = false, hideSelector = false, isMobile = false }) => {
   const { t } = useTranslation();
 
   return (
     <div data-testid="watchlist-switcher">
-      <div className="h-[38px] flex items-center px-2 border-b border-[#2a2e39]">
+      {!hideSelector && <div className={`h-[38px] flex items-center px-2 ${isMobile ? "w-fit max-w-full border-0" : "border-b border-border"}`}>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button type="button" data-testid="watchlist-menu-button" className="flex items-center gap-2 h-8 px-1.5 rounded hover:bg-[#2a2e39] transition-colors min-w-0">
-              <span className="w-3.5 h-3.5 rounded-full shrink-0 border-2" style={{ backgroundColor: active.color, borderColor: active.color }} />
-              <span className="text-[14px] font-semibold text-[#d1d4dc] truncate max-w-[180px]" data-testid="watchlist-active-name">{active.name}</span>
-              <ChevronDown size={14} className="text-[#787b86] shrink-0" />
+            <button type="button" data-testid="watchlist-menu-button" className="w-fit max-w-full flex items-center gap-2 h-8 px-1.5 rounded hover:bg-accent transition-colors min-w-0 border-0">
+              <span className="w-4 h-4 rounded-full shrink-0 border-[3px]" style={{ backgroundColor: "transparent", borderColor: active.color }} />
+              <span className="text-[16px] font-semibold text-foreground truncate max-w-[180px]" data-testid="watchlist-active-name">{active.name}</span>
+              <ChevronDown size={14} className="text-muted-foreground shrink-0" />
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" sideOffset={4} className="w-64 bg-[#1e222d] border-[#2a2e39] text-[#d1d4dc]" data-testid="watchlist-menu">
-            <div className="px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#787b86]">{t("watchlist.myWatchlists")}</div>
+          <DropdownMenuContent align="start" sideOffset={4} className="w-64 bg-popover border-border text-popover-foreground" data-testid="watchlist-menu">
+            <div className="px-2 py-1.5 text-[13px] font-semibold uppercase tracking-wide text-muted-foreground">{t("watchlist.myWatchlists")}</div>
             {lists.map((l) => (
               <DropdownMenuItem
                 key={l.id}
                 data-testid={`watchlist-menu-item-${l.id}`}
                 onSelect={() => onSelect(l.id)}
-                className={`flex items-center gap-2 text-[13px] cursor-pointer focus:bg-[#2a2e39] focus:text-[#d1d4dc] ${l.id === active.id ? "text-[#2962ff]" : ""}`}
+                className={`flex items-center gap-2 text-[13px] cursor-pointer focus:bg-accent focus:text-popover-foreground ${l.id === active.id ? "text-primary" : ""}`}
               >
-                <span className="w-3.5 h-3.5 rounded-full shrink-0 border-2 transition-colors" style={{ backgroundColor: l.id === active.id ? l.color : "transparent", borderColor: l.color }} />
+                <span className={`w-4 h-4 rounded-full shrink-0 transition-colors ${l.id === active.id ? "border-[3px]" : "border-2"}`} style={{ backgroundColor: "transparent", borderColor: l.color }} />
                 <span className="flex-1 truncate">{l.name}</span>
-                <span className="text-[11px] text-[#787b86]">{l.sections.reduce((n, s) => n + s.symbols.length, 0)}</span>
+                <span className="text-[11px] text-muted-foreground">{l.sections.reduce((n, s) => n + s.symbols.length, 0)}</span>
               </DropdownMenuItem>
             ))}
-            <DropdownMenuSeparator className="bg-[#2a2e39]" />
-            <DropdownMenuItem data-testid="watchlist-menu-create" onSelect={onCreate} className="flex items-center gap-2 text-[13px] cursor-pointer focus:bg-[#2a2e39] focus:text-[#d1d4dc]">
+            <DropdownMenuSeparator className="bg-border" />
+            <DropdownMenuItem data-testid="watchlist-menu-create" onSelect={onCreate} className="flex items-center gap-2 text-[13px] cursor-pointer focus:bg-accent focus:text-popover-foreground">
               <Plus size={14} /> {t("watchlist.createNewList")}
             </DropdownMenuItem>
-            <DropdownMenuItem data-testid="watchlist-menu-rename" onSelect={onRename} className="flex items-center gap-2 text-[13px] cursor-pointer focus:bg-[#2a2e39] focus:text-[#d1d4dc]">
+            <DropdownMenuItem data-testid="watchlist-menu-rename" onSelect={onRename} className="flex items-center gap-2 text-[13px] cursor-pointer focus:bg-accent focus:text-popover-foreground">
               <Pencil size={14} /> {t("watchlist.renameColor")}
             </DropdownMenuItem>
             <DropdownMenuItem
               data-testid="watchlist-menu-delete"
               disabled={lists.length <= 1}
               onSelect={onDelete}
-              className="flex items-center gap-2 text-[13px] cursor-pointer text-[#f23645] focus:bg-[#2a2e39] focus:text-[#f23645]"
+              className="flex items-center gap-2 text-[13px] cursor-pointer text-destructive focus:bg-accent focus:text-destructive"
             >
               <Trash2 size={14} /> {t("watchlist.deleteList")}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-      </div>
-      <div className="flex items-center gap-2 px-3 h-11 border-b border-[#2a2e39] overflow-x-auto tv-scroll" data-testid="watchlist-shortcuts">
+      </div>}
+      {!compact && <div className={`flex items-center gap-2 px-3 h-[44px] ${isMobile ? "relative z-50 w-full max-w-full bg-card/55 backdrop-blur-xl border-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" : "border-b border-border overflow-x-auto tv-scroll"}`} style={isMobile ? { scrollbarWidth: "none", msOverflowStyle: "none" } : undefined} data-testid="watchlist-shortcuts">
         {lists.map((l) => {
           const isActive = l.id === active.id;
           return (
@@ -71,21 +71,28 @@ export const WatchlistSwitcher = ({ lists, active, onSelect, onCreate, onRename,
                 e.currentTarget.classList.remove("ring-2", "ring-[#2962ff]", "scale-110");
                 if (!isActive) onDropToList(l.id);
               }}
-              className={`w-7 h-7 rounded-full shrink-0 grid place-items-center text-[12px] font-semibold border-2 transition-all hover:scale-105 ${dragging && !isActive ? "animate-pulse border-dashed" : ""}`}
+              className={`${isMobile ? "h-8 min-w-[58px] px-3 rounded-full bg-white dark:bg-card border-0 gap-2" : "w-8 h-8 rounded-full"} shrink-0 inline-flex items-center justify-center text-[13px] font-semibold transition-all whitespace-nowrap ${isMobile ? (isActive ? "text-foreground" : "text-muted-foreground") : ""} ${dragging && !isActive ? "animate-pulse" : ""}`}
               style={
-                isActive
-                  ? { background: l.color, borderColor: l.color, color: "#131722" }
-                  : { background: "transparent", borderColor: l.color, color: l.color }
+                isMobile
+                  ? undefined
+                  : isActive
+                    ? { borderColor: l.color }
+                    : { background: "transparent", borderColor: l.color, color: l.color }
               }
             >
-              {l.name.trim().charAt(0).toUpperCase()}
+              {isMobile ? (
+                <>
+                  <span aria-hidden="true" className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: l.color }} />
+                  <span>{l.name}</span>
+                </>
+              ) : (l.name?.trim()?.charAt(0)?.toUpperCase() || "?")}
             </button>
           );
         })}
-        <button type="button" title={t("watchlist.createNewList")} data-testid="watchlist-shortcut-add" onClick={onCreate} className="w-7 h-7 rounded-full shrink-0 grid place-items-center border border-dashed border-[#363a45] text-[#787b86] hover:text-[#d1d4dc] hover:border-[#787b86] transition-colors">
-          <Plus size={13} />
+        <button type="button" title={t("watchlist.createNewList")} data-testid="watchlist-shortcut-add" onClick={onCreate} className="w-7 h-7 rounded shrink-0 grid place-items-center text-foreground hover:bg-muted transition-colors">
+          <Plus size={16} />
         </button>
-      </div>
+      </div>}
     </div>
   );
 };

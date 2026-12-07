@@ -108,8 +108,12 @@ export function WorkspaceMenuPopover({
   return (
     <div
       ref={popoverRef}
-      className="fixed z-50 w-80 max-h-[85vh] flex flex-col bg-[#1e222d] border border-[#2a2e39] rounded-lg shadow-2xl text-[#d1d4dc] overflow-hidden"
+      className="fixed z-50 w-80 max-h-[85vh] flex flex-col bg-popover border border-border rounded-md shadow-md text-popover-foreground text-[13px] font-normal overflow-hidden"
       style={{
+        // Match the watchlist context menu: fixed 13px text, independent of
+        // chart/watchlist font scaling inherited from surrounding panels.
+        "--font-scale": 1,
+        fontFamily: "inherit",
         top: anchorEl ? `${anchorEl.getBoundingClientRect().bottom + 6}px` : "50px",
         left: anchorEl ? `${Math.max(10, Math.min(window.innerWidth - 330, anchorEl.getBoundingClientRect().right - 320))}px` : "auto",
         right: anchorEl ? "auto" : "20px",
@@ -117,26 +121,26 @@ export function WorkspaceMenuPopover({
       data-testid="workspace-menu-popover"
     >
       {/* Header */}
-      <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-[#2a2e39] bg-[#171a22]">
-        <div className="flex items-center gap-2">
-          <Layers className="w-4 h-4 text-[#2962ff]" />
-          <span className="text-xs font-semibold text-white tracking-wide uppercase">
+      <div className="px-3.5 py-3 border-b border-border bg-popover">
+        <div className="flex items-center gap-2 mb-3">
+          <Layers className="w-4 h-4 text-primary" />
+          <h2 className="text-[16px] font-normal text-popover-foreground">
             {t("workspaces.title")}
-          </span>
+          </h2>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => {
               onClose();
               onSaveAsWorkspace?.();
             }}
-            className="flex items-center gap-1 px-2 py-1 rounded bg-[#363a45]/60 hover:bg-[#363a45] text-[#d1d4dc] hover:text-white transition-colors text-[11px] font-medium"
+            className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded hover:bg-accent text-card-foreground hover:text-foreground transition-colors text-[13px] font-normal whitespace-nowrap"
             title={t("workspaces.saveAs")}
             data-testid="save-as-workspace-btn"
           >
-            <Copy className="w-3 h-3 text-[#2962ff]" />
-            <span>{t("workspaces.saveAs")}</span>
+            <Copy className="w-3.5 h-3.5 text-primary" />
+            <span>Save As</span>
           </button>
           <button
             type="button"
@@ -144,12 +148,12 @@ export function WorkspaceMenuPopover({
               onClose();
               onNewWorkspace();
             }}
-            className="flex items-center gap-1 px-2 py-1 rounded bg-[#2962ff]/20 hover:bg-[#2962ff] text-[#2962ff] hover:text-white transition-colors text-[11px] font-medium"
+            className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded hover:bg-accent text-primary hover:text-foreground transition-colors text-[13px] font-normal whitespace-nowrap"
             title={t("workspaces.newWorkspace")}
             data-testid="new-workspace-btn"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>{t("workspaces.newWorkspace")}</span>
+            <span>New</span>
           </button>
         </div>
       </div>
@@ -171,8 +175,8 @@ export function WorkspaceMenuPopover({
               }}
               className={`group relative flex flex-col p-2.5 rounded-md border transition-all cursor-pointer ${
                 isActive
-                  ? "bg-[#2962ff]/10 border-[#2962ff] shadow-sm"
-                  : "bg-[#242731]/60 hover:bg-[#242731] border-[#2f3241] hover:border-[#3d4154]"
+                  ? "bg-primary/10 border-primary shadow-sm"
+                  : "bg-muted/60 hover:bg-muted border-border hover:border-ring"
               }`}
               data-testid={`workspace-card-${ws.id}`}
             >
@@ -189,7 +193,7 @@ export function WorkspaceMenuPopover({
                         if (e.key === "Escape") handleCancelRename(e);
                       }}
                       autoFocus
-                      className="flex-1 bg-[#131722] border border-[#2962ff] text-white text-xs px-2 py-0.5 rounded outline-none"
+                      className="flex-1 bg-background border border-primary text-foreground text-xs px-2 py-0.5 rounded outline-none"
                       data-testid={`workspace-rename-input-${ws.id}`}
                     />
                     <button
@@ -204,7 +208,7 @@ export function WorkspaceMenuPopover({
                     <button
                       type="button"
                       onClick={handleCancelRename}
-                      className="p-1 text-[#787b86] hover:text-white"
+                      className="p-1 text-muted-foreground hover:text-foreground"
                       title={t("workspaces.cancel")}
                     >
                       <X className="w-3.5 h-3.5" />
@@ -213,11 +217,11 @@ export function WorkspaceMenuPopover({
                 ) : (
                   <>
                     <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <span className={`text-xs font-semibold truncate ${isActive ? "text-[#2962ff]" : "text-white"}`}>
+                      <span className={`text-[16px] font-normal truncate ${isActive ? "text-primary" : "text-popover-foreground"}`}>
                         {ws.name || "Default"}
                       </span>
                       {isActive && (
-                        <span className="px-1.5 py-0.2 text-[9px] font-bold rounded bg-[#2962ff] text-white uppercase tracking-wider shrink-0">
+                        <span className="px-1.5 py-0.5 text-[13px] font-normal rounded bg-[#2962ff] text-white shrink-0">
                           {t("workspaces.activeBadge")}
                         </span>
                       )}
@@ -227,7 +231,7 @@ export function WorkspaceMenuPopover({
                       <button
                         type="button"
                         onClick={(e) => handleStartRename(ws, e)}
-                        className="p-1 rounded text-[#787b86] hover:text-white hover:bg-[#363a45] transition-colors"
+                        className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
                         title={t("workspaces.rename")}
                         data-testid={`rename-workspace-btn-${ws.id}`}
                       >
@@ -242,8 +246,8 @@ export function WorkspaceMenuPopover({
                         disabled={workspaces.length <= 1}
                         className={`p-1 rounded transition-colors ${
                           workspaces.length <= 1
-                            ? "text-[#4f5361] cursor-not-allowed opacity-40"
-                            : "text-[#787b86] hover:text-red-400 hover:bg-[#363a45]"
+                            ? "text-muted-foreground cursor-not-allowed opacity-40"
+                            : "text-muted-foreground hover:text-destructive hover:bg-accent"
                         }`}
                         title={
                           workspaces.length <= 1
@@ -260,24 +264,24 @@ export function WorkspaceMenuPopover({
               </div>
 
               {/* Card Details Summary */}
-              <div className="mt-2 text-[11px] text-[#787b86] space-y-1">
+              <div className="mt-2 text-[13px] text-muted-foreground space-y-1">
                 <div className="flex items-center justify-between">
                   <span>{t("workspaces.timeframe")}:</span>
-                  <span className="text-[#d1d4dc] font-medium">{ws.interval || "1h"}</span>
+                  <span className="text-card-foreground font-normal">{ws.interval || "1h"}</span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="shrink-0">{t("workspaces.indicators")}:</span>
-                  <span className="text-[#d1d4dc] font-medium truncate text-right max-w-[170px]" title={getIndicatorsSummary(ws)}>
+                  <span className="text-card-foreground font-normal truncate text-right max-w-[170px]" title={getIndicatorsSummary(ws)}>
                     {getIndicatorsSummary(ws)}
                   </span>
                 </div>
                 {ws.updated_at && (
-                  <div className="flex items-center justify-between pt-1 border-t border-[#2a2e39]/50 text-[10px]">
-                    <span className="flex items-center gap-1 text-[#606474]">
+                  <div className="flex items-center justify-between pt-1 border-t border-border/50 text-[13px]">
+                    <span className="flex items-center gap-1 text-muted-foreground">
                       <Clock className="w-3 h-3" />
                       {t("workspaces.updated")}
                     </span>
-                    <span className="text-[#888c9d]">{formatDate(ws.updated_at)}</span>
+                    <span className="text-muted-foreground">{formatDate(ws.updated_at)}</span>
                   </div>
                 )}
               </div>

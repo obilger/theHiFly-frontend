@@ -17,12 +17,13 @@ export const MobileAlertsContent = ({
 
   return (
     <div className="flex-1 min-h-0 flex flex-col bg-background" data-testid="mobile-alerts-page" data-font-scale style={{ fontSize: `${fontSize}px`, "--font-scale": Number(fontSize) / 14 }}>
-      <div className="px-4 py-3 border-b border-border bg-card shrink-0 text-left">
+      <div className="px-4 py-3 border-b border-border bg-card/55 backdrop-blur-xl shrink-0 text-left">
         <h2 className="text-base font-semibold text-foreground">{t("chart.mobileAlertsTitle")}</h2>
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto">
         <AlertsPanel
           fontSize={fontSize}
+          mobileBottomNavClearance
           alerts={alerts}
           quotes={quotes}
           onSelect={onSelectAlert}

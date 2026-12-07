@@ -119,7 +119,7 @@ export const MobileAccountContent = ({
   return (
     <div className="flex-1 min-h-0 flex flex-col bg-background" data-testid="mobile-profile-page">
       <div className="px-4 py-3 border-b border-border bg-card shrink-0 text-left">
-        <h2 className="text-base font-semibold text-foreground">{t("auth.profile")}</h2>
+        <h2 className="text-lg font-semibold text-foreground">{t("auth.profile")}</h2>
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-6">
@@ -127,12 +127,12 @@ export const MobileAccountContent = ({
         <div className="bg-muted/40 p-3 rounded-lg flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-primary/20 text-primary flex items-center justify-center font-bold text-lg">
+              <div className="w-10 h-10 rounded-full bg-primary/20 text-primary flex items-center justify-center font-bold text-xl">
                 {(user?.alias || user?.name || user?.email || "?").charAt(0).toUpperCase()}
               </div>
               <div className="flex flex-col min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <span className="font-semibold text-sm truncate">
+                  <span className="font-semibold text-base truncate">
                     {user?.alias || user?.name || user?.email || t("auth.guest")}
                   </span>
                   {user && !isEditingPseudo && (
@@ -146,17 +146,17 @@ export const MobileAccountContent = ({
                     </button>
                   )}
                 </div>
-                {user?.alias && <span className="text-[11px] text-muted-foreground truncate">{user.name}</span>}
-                <span className="text-xs text-muted-foreground truncate">{user ? user.email : t("auth.notConnected")}</span>
+                {user?.alias && <span className="text-[13px] text-muted-foreground truncate">{user.name}</span>}
+                <span className="text-[14px] text-muted-foreground truncate">{user ? user.email : t("auth.notConnected")}</span>
               </div>
             </div>
             {user ? (
-              <Button size="sm" variant="outline" className="gap-1 text-xs" onClick={() => logout()}>
+              <Button size="sm" variant="outline" className="gap-1 text-[14px]" onClick={() => logout()}>
                 <LogOut size={14} />
                 <span>{t("auth.logOut")}</span>
               </Button>
             ) : (
-              <Button size="sm" variant="default" className="gap-1 text-xs" onClick={onOpenAuth}>
+              <Button size="sm" variant="default" className="gap-1 text-[14px]" onClick={onOpenAuth}>
                 <LogIn size={14} />
                 <span>{t("auth.signInOrSignUp")}</span>
               </Button>
@@ -166,7 +166,7 @@ export const MobileAccountContent = ({
           {/* Mobile Edit Pseudo Input */}
           {user && isEditingPseudo && (
             <div className="p-2.5 bg-background/80 rounded-md border border-border">
-              <label className="block text-[10px] font-semibold uppercase text-muted-foreground mb-1">
+              <label className="block text-[12px] font-semibold uppercase text-muted-foreground mb-1">
                 {t("auth.pseudo")}
               </label>
               <div className="flex items-center gap-1.5">
@@ -176,7 +176,7 @@ export const MobileAccountContent = ({
                   onChange={(e) => setPseudoVal(e.target.value)}
                   placeholder={t("auth.pseudoPlaceholder")}
                   maxLength={30}
-                  className="flex-1 h-8 bg-card border border-border rounded px-2 text-xs text-foreground outline-none focus:border-primary"
+                  className="flex-1 h-8 bg-card border border-border rounded px-2 text-[14px] text-foreground outline-none focus:border-primary"
                   onKeyDown={(e) => {
                     if (e.key === "Enter") handleSavePseudo();
                     if (e.key === "Escape") setIsEditingPseudo(false);
@@ -210,12 +210,12 @@ export const MobileAccountContent = ({
               {subStatus.status === "active" || subStatus.is_admin || subStatus.has_legacy_access ? (
                 <div className="flex flex-col gap-1.5 bg-[#089981]/10 border border-[#089981]/30 p-2.5 rounded-md" data-testid="mobile-user-status-pro">
                   <div className="flex items-center justify-between">
-                    <span className="bg-[#089981] text-white text-[10px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider">
+                    <span className="bg-[#089981] text-white text-[12px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider">
                       {t("subscription.pro")}
                     </span>
                   </div>
                   {subStatus.subscription_expires_at && (
-                    <span className="text-xs text-muted-foreground" data-testid="mobile-pro-expiration">
+                    <span className="text-[14px] text-muted-foreground" data-testid="mobile-pro-expiration">
                       {subStatus.cancel_at_period_end
                         ? t("subscription.subscriptionEnds", { date: expDateFormatted })
                         : t("subscription.nextRenewal", { date: expDateFormatted })}
@@ -241,7 +241,7 @@ export const MobileAccountContent = ({
                               setIsReactivating(false);
                             }
                           }}
-                          className="text-xs font-semibold text-[#2962ff] hover:underline cursor-pointer disabled:opacity-50"
+                          className="text-[14px] font-semibold text-[#2962ff] hover:underline cursor-pointer disabled:opacity-50"
                         >
                           {t("subscription.reactivate")}
                         </button>
@@ -249,7 +249,7 @@ export const MobileAccountContent = ({
                         <button
                           type="button"
                           onClick={() => setConfirmCancelOpen(true)}
-                          className="text-xs font-medium text-muted-foreground hover:text-[#f23645] hover:underline cursor-pointer transition-colors"
+                          className="text-[14px] font-medium text-muted-foreground hover:text-[#f23645] hover:underline cursor-pointer transition-colors"
                         >
                           {t("subscription.unsubscribe")}
                         </button>
@@ -259,11 +259,11 @@ export const MobileAccountContent = ({
                 </div>
               ) : subStatus.is_trial ? (
                 <div className="flex items-center justify-between bg-[#2962ff]/10 border border-[#2962ff]/30 p-2 rounded-md gap-2">
-                  <span className="text-xs font-medium text-[#2962ff] truncate">
+                  <span className="text-[14px] font-medium text-[#2962ff] truncate">
                     {t("subscription.trialUntil", { date: formatSubscriptionDate(subStatus.trial_ends_at) })}
                   </span>
                   {onOpenPaywall && (
-                    <Button size="sm" className="h-7 px-2.5 bg-[#2962ff] hover:bg-[#1e53e5] text-white text-xs font-bold gap-1 shrink-0" onClick={onOpenPaywall}>
+                    <Button size="sm" className="h-7 px-2.5 bg-[#2962ff] hover:bg-[#1e53e5] text-white text-[14px] font-bold gap-1 shrink-0" onClick={onOpenPaywall}>
                       <Zap size={12} className="fill-current" />
                       <span>{t("subscription.upgrade")}</span>
                     </Button>
@@ -271,11 +271,11 @@ export const MobileAccountContent = ({
                 </div>
               ) : (
                 <div className="flex items-center justify-between bg-[#f23645]/10 border border-[#f23645]/30 p-2 rounded-md gap-2">
-                  <span className="text-xs font-medium text-[#f23645]">
+                  <span className="text-[14px] font-medium text-[#f23645]">
                     {t("subscription.trialExpired")}
                   </span>
                   {onOpenPaywall && (
-                    <Button size="sm" className="h-7 px-2.5 bg-[#2962ff] hover:bg-[#1e53e5] text-white text-xs font-bold gap-1 shrink-0" onClick={onOpenPaywall}>
+                    <Button size="sm" className="h-7 px-2.5 bg-[#2962ff] hover:bg-[#1e53e5] text-white text-[14px] font-bold gap-1 shrink-0" onClick={onOpenPaywall}>
                       <Zap size={12} className="fill-current" />
                       <span>{t("subscription.upgrade")}</span>
                     </Button>
@@ -288,16 +288,16 @@ export const MobileAccountContent = ({
 
         {/* Language Section */}
         <div className="space-y-2">
-          <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("settings.language")}</h3>
+          <h3 className="text-[14px] font-semibold text-muted-foreground uppercase tracking-wider">{t("settings.language")}</h3>
           <div className="p-3 rounded-lg bg-muted/30 flex items-center justify-between gap-3">
-            <div className="text-sm font-medium text-foreground">
+            <div className="text-base font-medium text-foreground">
               <span>{t("settings.language")}</span>
             </div>
             <select
               data-testid="mobile-account-language-select"
               value={lang}
               onChange={(e) => setLang(e.target.value)}
-              className="bg-background border border-border text-foreground text-xs rounded px-2.5 py-1.5 outline-none cursor-pointer focus:border-[#2962ff]"
+              className="bg-background border border-border text-foreground text-[14px] rounded px-2.5 py-1.5 outline-none cursor-pointer focus:border-[#2962ff]"
             >
               {LANGUAGE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -310,14 +310,14 @@ export const MobileAccountContent = ({
 
         {/* Theme Section */}
         <div className="space-y-2">
-          <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("settings.theme")}</h3>
+          <h3 className="text-[14px] font-semibold text-muted-foreground uppercase tracking-wider">{t("settings.theme")}</h3>
           <button
             type="button"
             onClick={onToggleTheme}
             className="w-full flex items-center justify-between p-3 rounded-lg bg-muted/30 hover:bg-muted/60 transition-colors"
           >
-            <span className="text-sm font-medium">{t("settings.displayMode")}</span>
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <span className="text-base font-medium">{t("settings.displayMode")}</span>
+            <div className="flex items-center gap-2 text-base text-muted-foreground">
               {theme === "dark" ? <Moon size={16} /> : <Sun size={16} />}
               <span className="capitalize">{theme === "dark" ? t("settings.darkMode") : t("settings.lightMode")}</span>
             </div>
@@ -327,9 +327,9 @@ export const MobileAccountContent = ({
         {/* Watchlist Font Size Section */}
         {onFontSizeChange && (
           <div className="space-y-2">
-            <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("settings.watchlistFontSize")}</h3>
+            <h3 className="text-[14px] font-semibold text-muted-foreground uppercase tracking-wider">{t("settings.watchlistFontSize")}</h3>
             <div className="p-3 rounded-lg bg-muted/30 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+              <div className="flex items-center gap-2 text-base font-medium text-foreground">
                 <Type size={16} className="text-[#2962ff]" />
                 <span>{t("settings.watchlistFontSize")}</span>
               </div>
@@ -337,7 +337,7 @@ export const MobileAccountContent = ({
                 data-testid="mobile-font-size-select"
                 value={fontSize}
                 onChange={(e) => onFontSizeChange(e.target.value)}
-                className="bg-background border border-border text-foreground text-xs rounded px-2.5 py-1.5 outline-none cursor-pointer focus:border-[#2962ff]"
+                className="bg-background border border-border text-foreground text-[14px] rounded px-2.5 py-1.5 outline-none cursor-pointer focus:border-[#2962ff]"
               >
                 {FONT_SIZE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -351,7 +351,7 @@ export const MobileAccountContent = ({
 
         {/* Frontend Version */}
         <div className="pt-2 pb-4 text-center">
-          <span className="text-xs text-muted-foreground" data-testid="mobile-frontend-version">
+          <span className="text-[14px] text-muted-foreground" data-testid="mobile-frontend-version">
             v{pkg.version}
           </span>
         </div>
@@ -363,11 +363,11 @@ export const MobileAccountContent = ({
           <DialogHeader>
             <div className="flex items-center gap-2 text-[#f23645] mb-1">
               <AlertCircle size={20} />
-              <DialogTitle className="text-base font-semibold text-foreground">
+              <DialogTitle className="text-lg font-semibold text-foreground">
                 {t("subscription.confirmCancelTitle")}
               </DialogTitle>
             </div>
-            <DialogDescription className="text-xs text-muted-foreground pt-1 leading-relaxed">
+            <DialogDescription className="text-[14px] text-muted-foreground pt-1 leading-relaxed">
               {t("subscription.confirmCancelMessage", { date: expDateFormatted })}
             </DialogDescription>
           </DialogHeader>
@@ -377,7 +377,7 @@ export const MobileAccountContent = ({
               variant="outline"
               size="sm"
               onClick={() => setConfirmCancelOpen(false)}
-              className="text-xs"
+              className="text-[14px]"
             >
               {t("subscription.keepSubscription")}
             </Button>
@@ -386,7 +386,7 @@ export const MobileAccountContent = ({
               size="sm"
               disabled={isCanceling}
               onClick={handleConfirmCancel}
-              className="bg-[#f23645] hover:bg-[#d92c3a] text-white text-xs font-semibold"
+              className="bg-[#f23645] hover:bg-[#d92c3a] text-white text-[14px] font-semibold"
             >
               {isCanceling ? "..." : t("subscription.confirmCancelAction")}
             </Button>
@@ -475,7 +475,7 @@ export const MobileAccountSheet = ({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="bottom" className="h-[75vh] p-4 flex flex-col bg-card border-t border-border rounded-t-xl overflow-y-auto">
         <SheetHeader className="pb-3 border-b border-border shrink-0 text-left">
-          <SheetTitle className="text-base font-semibold">{t("settings.accountAndSettings")}</SheetTitle>
+          <SheetTitle className="text-lg font-semibold">{t("settings.accountAndSettings")}</SheetTitle>
         </SheetHeader>
 
         <div className="flex-1 py-4 space-y-6">
@@ -483,12 +483,12 @@ export const MobileAccountSheet = ({
           <div className="bg-muted/40 p-3 rounded-lg flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-primary/20 text-primary flex items-center justify-center font-bold text-lg">
+                <div className="w-10 h-10 rounded-full bg-primary/20 text-primary flex items-center justify-center font-bold text-xl">
                   {(user?.alias || user?.name || user?.email || "?").charAt(0).toUpperCase()}
                 </div>
                 <div className="flex flex-col min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className="font-semibold text-sm truncate">
+                    <span className="font-semibold text-base truncate">
                       {user?.alias || user?.name || user?.email || t("auth.guest")}
                     </span>
                     {user && !isEditingPseudo && (
@@ -502,17 +502,17 @@ export const MobileAccountSheet = ({
                       </button>
                     )}
                   </div>
-                  {user?.alias && <span className="text-[11px] text-muted-foreground truncate">{user.name}</span>}
-                  <span className="text-xs text-muted-foreground truncate">{user ? user.email : t("auth.notConnected")}</span>
+                  {user?.alias && <span className="text-[13px] text-muted-foreground truncate">{user.name}</span>}
+                  <span className="text-[14px] text-muted-foreground truncate">{user ? user.email : t("auth.notConnected")}</span>
                 </div>
               </div>
               {user ? (
-                <Button size="sm" variant="outline" className="gap-1 text-xs" onClick={() => logout()}>
+                <Button size="sm" variant="outline" className="gap-1 text-[14px]" onClick={() => logout()}>
                   <LogOut size={14} />
                   <span>{t("auth.logOut")}</span>
                 </Button>
               ) : (
-                <Button size="sm" variant="default" className="gap-1 text-xs" onClick={() => { onOpenChange(false); onOpenAuth(); }}>
+                <Button size="sm" variant="default" className="gap-1 text-[14px]" onClick={() => { onOpenChange(false); onOpenAuth(); }}>
                   <LogIn size={14} />
                   <span>{t("auth.signIn")}</span>
                 </Button>
@@ -522,7 +522,7 @@ export const MobileAccountSheet = ({
             {/* Mobile Edit Pseudo Input */}
             {user && isEditingPseudo && (
               <div className="p-2.5 bg-background/80 rounded-md border border-border">
-                <label className="block text-[10px] font-semibold uppercase text-muted-foreground mb-1">
+                <label className="block text-[12px] font-semibold uppercase text-muted-foreground mb-1">
                   {t("auth.pseudo")}
                 </label>
                 <div className="flex items-center gap-1.5">
@@ -532,7 +532,7 @@ export const MobileAccountSheet = ({
                     onChange={(e) => setPseudoVal(e.target.value)}
                     placeholder={t("auth.pseudoPlaceholder")}
                     maxLength={30}
-                    className="flex-1 h-8 bg-card border border-border rounded px-2 text-xs text-foreground outline-none focus:border-primary"
+                    className="flex-1 h-8 bg-card border border-border rounded px-2 text-[14px] text-foreground outline-none focus:border-primary"
                     onKeyDown={(e) => {
                       if (e.key === "Enter") handleSavePseudo();
                       if (e.key === "Escape") setIsEditingPseudo(false);
@@ -566,12 +566,12 @@ export const MobileAccountSheet = ({
                 {subStatus.status === "active" || subStatus.is_admin || subStatus.has_legacy_access ? (
                   <div className="flex flex-col gap-1.5 bg-[#089981]/10 border border-[#089981]/30 p-2.5 rounded-md" data-testid="mobile-user-status-pro">
                     <div className="flex items-center justify-between">
-                      <span className="bg-[#089981] text-white text-[10px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider">
+                      <span className="bg-[#089981] text-white text-[12px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider">
                         {t("subscription.pro")}
                       </span>
                     </div>
                     {subStatus.subscription_expires_at && (
-                      <span className="text-xs text-muted-foreground" data-testid="mobile-pro-expiration">
+                      <span className="text-[14px] text-muted-foreground" data-testid="mobile-pro-expiration">
                         {subStatus.cancel_at_period_end
                           ? t("subscription.subscriptionEnds", { date: expDateFormatted })
                           : t("subscription.nextRenewal", { date: expDateFormatted })}
@@ -597,7 +597,7 @@ export const MobileAccountSheet = ({
                                 setIsReactivating(false);
                               }
                             }}
-                            className="text-xs font-semibold text-[#2962ff] hover:underline cursor-pointer disabled:opacity-50"
+                            className="text-[14px] font-semibold text-[#2962ff] hover:underline cursor-pointer disabled:opacity-50"
                           >
                             {t("subscription.reactivate")}
                           </button>
@@ -605,7 +605,7 @@ export const MobileAccountSheet = ({
                           <button
                             type="button"
                             onClick={() => setConfirmCancelOpen(true)}
-                            className="text-xs font-medium text-muted-foreground hover:text-[#f23645] hover:underline cursor-pointer transition-colors"
+                            className="text-[14px] font-medium text-muted-foreground hover:text-[#f23645] hover:underline cursor-pointer transition-colors"
                           >
                             {t("subscription.unsubscribe")}
                           </button>
@@ -615,11 +615,11 @@ export const MobileAccountSheet = ({
                   </div>
                 ) : subStatus.is_trial ? (
                   <div className="flex items-center justify-between bg-[#2962ff]/10 border border-[#2962ff]/30 p-2 rounded-md gap-2">
-                    <span className="text-xs font-medium text-[#2962ff] truncate">
+                    <span className="text-[14px] font-medium text-[#2962ff] truncate">
                       {t("subscription.trialUntil", { date: formatSubscriptionDate(subStatus.trial_ends_at) })}
                     </span>
                     {onOpenPaywall && (
-                      <Button size="sm" className="h-7 px-2.5 bg-[#2962ff] hover:bg-[#1e53e5] text-white text-xs font-bold gap-1 shrink-0" onClick={() => { onOpenChange(false); onOpenPaywall(); }}>
+                      <Button size="sm" className="h-7 px-2.5 bg-[#2962ff] hover:bg-[#1e53e5] text-white text-[14px] font-bold gap-1 shrink-0" onClick={() => { onOpenChange(false); onOpenPaywall(); }}>
                         <Zap size={12} className="fill-current" />
                         <span>{t("subscription.upgrade")}</span>
                       </Button>
@@ -627,13 +627,13 @@ export const MobileAccountSheet = ({
                   </div>
                 ) : (
                   <div className="flex items-center justify-between bg-[#f23645]/10 border border-[#f23645]/30 p-2 rounded-md gap-2">
-                    <span className="text-xs font-medium text-[#f23645]">
+                    <span className="text-[14px] font-medium text-[#f23645]">
                       {subStatus.status === "subscription_expired"
                         ? t("subscription.subscriptionExpired")
                         : t("subscription.trialExpired")}
                     </span>
                     {onOpenPaywall && (
-                      <Button size="sm" className="h-7 px-2.5 bg-[#2962ff] hover:bg-[#1e53e5] text-white text-xs font-bold gap-1 shrink-0" onClick={() => { onOpenChange(false); onOpenPaywall(); }}>
+                      <Button size="sm" className="h-7 px-2.5 bg-[#2962ff] hover:bg-[#1e53e5] text-white text-[14px] font-bold gap-1 shrink-0" onClick={() => { onOpenChange(false); onOpenPaywall(); }}>
                         <Zap size={12} className="fill-current" />
                         <span>{t("subscription.upgrade")}</span>
                       </Button>
@@ -646,16 +646,16 @@ export const MobileAccountSheet = ({
 
           {/* Language Section */}
           <div className="space-y-2">
-            <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("settings.language")}</h3>
+            <h3 className="text-[14px] font-semibold text-muted-foreground uppercase tracking-wider">{t("settings.language")}</h3>
             <div className="p-3 rounded-lg bg-muted/30 flex items-center justify-between gap-3">
-              <div className="text-sm font-medium text-foreground">
+              <div className="text-base font-medium text-foreground">
                 <span>{t("settings.language")}</span>
               </div>
               <select
                 data-testid="mobile-account-language-select"
                 value={lang}
                 onChange={(e) => setLang(e.target.value)}
-                className="bg-background border border-border text-foreground text-xs rounded px-2.5 py-1.5 outline-none cursor-pointer focus:border-[#2962ff]"
+                className="bg-background border border-border text-foreground text-[14px] rounded px-2.5 py-1.5 outline-none cursor-pointer focus:border-[#2962ff]"
               >
                 {LANGUAGE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -668,14 +668,14 @@ export const MobileAccountSheet = ({
 
           {/* Theme Section */}
           <div className="space-y-2">
-            <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("settings.theme")}</h3>
+            <h3 className="text-[14px] font-semibold text-muted-foreground uppercase tracking-wider">{t("settings.theme")}</h3>
             <button
               type="button"
               onClick={onToggleTheme}
               className="w-full flex items-center justify-between p-3 rounded-lg bg-muted/30 hover:bg-muted/60 transition-colors"
             >
-              <span className="text-sm font-medium">{t("settings.displayMode")}</span>
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <span className="text-base font-medium">{t("settings.displayMode")}</span>
+              <div className="flex items-center gap-2 text-base text-muted-foreground">
                 {theme === "dark" ? <Moon size={16} /> : <Sun size={16} />}
                 <span className="capitalize">{theme === "dark" ? t("settings.darkMode") : t("settings.lightMode")}</span>
               </div>
@@ -685,9 +685,9 @@ export const MobileAccountSheet = ({
           {/* Watchlist Font Size Section */}
           {onFontSizeChange && (
             <div className="space-y-2">
-              <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("settings.watchlistFontSize")}</h3>
+              <h3 className="text-[14px] font-semibold text-muted-foreground uppercase tracking-wider">{t("settings.watchlistFontSize")}</h3>
               <div className="p-3 rounded-lg bg-muted/30 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                <div className="flex items-center gap-2 text-base font-medium text-foreground">
                   <Type size={16} className="text-[#2962ff]" />
                   <span>{t("settings.watchlistFontSize")}</span>
                 </div>
@@ -695,7 +695,7 @@ export const MobileAccountSheet = ({
                   data-testid="mobile-font-size-select"
                   value={fontSize}
                   onChange={(e) => onFontSizeChange(e.target.value)}
-                  className="bg-background border border-border text-foreground text-xs rounded px-2.5 py-1.5 outline-none cursor-pointer focus:border-[#2962ff]"
+                  className="bg-background border border-border text-foreground text-[14px] rounded px-2.5 py-1.5 outline-none cursor-pointer focus:border-[#2962ff]"
                 >
                   {FONT_SIZE_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -709,7 +709,7 @@ export const MobileAccountSheet = ({
 
           {/* Frontend Version */}
           <div className="pt-2 pb-4 text-center">
-            <span className="text-xs text-muted-foreground" data-testid="mobile-sheet-frontend-version">
+            <span className="text-[14px] text-muted-foreground" data-testid="mobile-sheet-frontend-version">
               v{pkg.version}
             </span>
           </div>
@@ -723,11 +723,11 @@ export const MobileAccountSheet = ({
           <DialogHeader>
             <div className="flex items-center gap-2 text-[#f23645] mb-1">
               <AlertCircle size={20} />
-              <DialogTitle className="text-base font-semibold text-foreground">
+              <DialogTitle className="text-lg font-semibold text-foreground">
                 {t("subscription.confirmCancelTitle")}
               </DialogTitle>
             </div>
-            <DialogDescription className="text-xs text-muted-foreground pt-1 leading-relaxed">
+            <DialogDescription className="text-[14px] text-muted-foreground pt-1 leading-relaxed">
               {t("subscription.confirmCancelMessage", { date: expDateFormatted })}
             </DialogDescription>
           </DialogHeader>
@@ -737,7 +737,7 @@ export const MobileAccountSheet = ({
               variant="outline"
               size="sm"
               onClick={() => setConfirmCancelOpen(false)}
-              className="text-xs"
+              className="text-[14px]"
             >
               {t("subscription.keepSubscription")}
             </Button>
@@ -746,7 +746,7 @@ export const MobileAccountSheet = ({
               size="sm"
               disabled={isCanceling}
               onClick={handleConfirmCancel}
-              className="bg-[#f23645] hover:bg-[#d92c3a] text-white text-xs font-semibold"
+              className="bg-[#f23645] hover:bg-[#d92c3a] text-white text-[14px] font-semibold"
             >
               {isCanceling ? "..." : t("subscription.confirmCancelAction")}
             </Button>

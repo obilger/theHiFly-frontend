@@ -108,6 +108,66 @@ const PAGES_CONFIG = [
 
 console.log('Generating pre-rendered multi-page directories with clean index.html files...');
 
+
+function loadTranslations() {
+  const vm = require('vm');
+  const babel = require('@babel/core');
+  const source = path.join(__dirname, '../src/i18n/translations.js');
+  const compiled = babel.transformFileSync(source, {
+    babelrc: false, configFile: false,
+    plugins: [require.resolve('@babel/plugin-transform-modules-commonjs')],
+  }).code;
+  const module = { exports: {} };
+  vm.runInNewContext(compiled, { module, exports: module.exports, require });
+  return module.exports.translations;
+}
+const translations = loadTranslations();
+const LANGUAGES = ['en', 'fr', 'de', 'es', 'it'];
+function tr(lang, key) {
+  const parts = key.split('.');
+  const read = (locale) => parts.reduce((value, part) => value && value[part], locale);
+  return read(translations[lang]) || read(translations.en) || key;
+}
+function esc(value) {
+  return String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function privacyContent(lang) {
+  const t = key => esc(tr(lang, 'landing.' + key));
+  return `<div id="privacy" class="py-20 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+    <div class="border-b border-[#2a2e39] pb-6"><h1 class="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">${t('privacyHeader')}</h1><p class="text-xs text-[#787b86] mt-2">${t('privacyLastUpdated')}</p></div>
+    <div class="space-y-6 text-sm text-[#b2b5be] leading-relaxed">
+      <p>${t('privacyIntro')}</p>
+      <h2 class="text-lg font-bold text-white pt-2">${t('privacyDataControllerTitle')}</h2><div class="p-4 bg-[#1e222d] border border-[#2a2e39] rounded-xl text-xs sm:text-sm text-white"><p>${t('privacyDataControllerDesc')}</p></div>
+      <h2 class="text-lg font-bold text-white pt-2">${t('privacyPurposesTitle')}</h2><p>${t('privacyPurposesDesc')}</p>
+      <h2 class="text-lg font-bold text-white pt-2">${t('privacySec1Title')}</h2><p>${t('privacySec1Intro')}</p>
+      <ul class="list-disc pl-5 space-y-1.5"><li><strong>${t('privacySec1Account')}</strong> ${t('privacySec1AccountDesc')}</li><li><strong>${t('privacySec1Workspace')}</strong> ${t('privacySec1WorkspaceDesc')}</li><li><strong>${t('privacySec1Technical')}</strong> ${t('privacySec1TechnicalDesc')}</li></ul>
+      <h2 class="text-lg font-bold text-white pt-2">${t('privacyRetentionTitle')}</h2><p>${t('privacyRetentionDesc')}</p>
+      <h2 class="text-lg font-bold text-white pt-2">${t('privacySec2Title')}</h2><p>${t('privacySec2Desc')}</p>
+      <h2 class="text-lg font-bold text-white pt-2">${t('privacySec3Title')}</h2><p>${t('privacySec3Desc')}</p>
+      <h2 class="text-lg font-bold text-white pt-2">${t('privacyRightsTitle')}</h2><p>${t('privacyRightsDesc')}</p>
+      <h2 class="text-lg font-bold text-white pt-2">${t('privacyContactTitle')}</h2><p>${t('privacyContactDesc')}</p>
+    </div></div>`;
+}
+function localizedPrivacyHtml(template, lang, canonical, alternates) {
+  const title = 'theHiFly — ' + tr(lang, 'landing.privacyHeader');
+  const description = String(tr(lang, 'landing.privacyIntro')).replace(/\s+/g, ' ').trim();
+  let html = template
+    .replace(/<html([^>]*)>/i, (_, attrs) => '<html' + attrs.replace(/\s+lang=(["']).*?\1/i, '') + ' lang="' + lang + '">')
+    .replace(/<title>.*?<\/title>/i, '<title>' + esc(title) + '</title>')
+    .replace(/<meta name="title" content=".*?"\s*\/?>/i, '<meta name="title" content="' + esc(title) + '"/>')
+    .replace(/<meta property="og:title" content=".*?"\s*\/?>/i, '<meta property="og:title" content="' + esc(title) + '"/>')
+    .replace(/<meta name="twitter:title" content=".*?"\s*\/?>/i, '<meta name="twitter:title" content="' + esc(title) + '"/>')
+    .replace(/<meta name="description" content=".*?"\s*\/?>/i, '<meta name="description" content="' + esc(description) + '"/>')
+    .replace(/<meta property="og:description" content=".*?"\s*\/?>/i, '<meta property="og:description" content="' + esc(description) + '"/>')
+    .replace(/<meta name="twitter:description" content=".*?"\s*\/?>/i, '<meta name="twitter:description" content="' + esc(description) + '"/>')
+    .replace(/<link rel="canonical" href=".*?"\s*\/?>/i, '<link rel="canonical" href="' + canonical + '"/>')
+    .replace(/<meta property="og:url" content=".*?"\s*\/?>/i, '<meta property="og:url" content="' + canonical + '"/>')
+    .replace(/<meta name="twitter:url" content=".*?"\s*\/?>/i, '<meta name="twitter:url" content="' + canonical + '"/>')
+    .replace(/<div id="root"><\/div>/i, '<div id="root">' + privacyContent(lang) + '</div>');
+  html = html.replace(/<link rel="alternate" hreflang="[^"]+"[^>]*>/gi, '');
+  return html.replace('</head>', alternates + '</head>');
+}
+
 for (const page of PAGES_CONFIG) {
   const pageDir = path.join(BUILD_DIR, page.route);
   if (!fs.existsSync(pageDir)) {
@@ -162,34 +222,40 @@ for (const page of PAGES_CONFIG) {
     `<meta name="twitter:url" content="${page.canonical}"/>`
   );
 
-  // Add reciprocal language alternates to the initial HTML response.
+
   const alternateLinks = [
     `<link rel="alternate" hreflang="x-default" href="${page.canonical}"/>`,
-    ...['en', 'fr', 'de', 'es', 'it'].map((lang) =>
-      `<link rel="alternate" hreflang="${lang}" href="${page.canonical}${lang === 'en' ? '' : `?lang=${lang}`}"/>`
-    ),
+    ...LANGUAGES.map(lang => `<link rel="alternate" hreflang="${lang}" href="${page.canonical}${lang === 'en' ? '' : '?lang=' + lang}"/>`),
   ].join('');
-  pageHtml = pageHtml.replace('</head>', `${alternateLinks}</head>`);
 
-  // Resolve the requested locale before the React application hydrates.
-  const localeBootstrap = `<script>
-    (function () {
-      var supported = ['en', 'fr', 'de', 'es', 'it'];
-      var params = new URLSearchParams(window.location.search);
-      var lang = (params.get('lang') || 'en').toLowerCase();
-      if (!supported.includes(lang)) lang = 'en';
-      document.documentElement.setAttribute('lang', lang);
-      var path = window.location.pathname;
-      if (path !== '/' && !path.endsWith('/')) path += '/';
-      var canonical = document.querySelector('link[rel="canonical"]');
-      if (canonical) canonical.setAttribute('href', 'https://thehifly.com' + path + (lang === 'en' ? '' : '?lang=' + lang));
-    })();
-  </script>`;
-  pageHtml = pageHtml.replace('</head>', `${localeBootstrap}</head>`);
-
-  // Inject prerendered content into <div id="root"></div> for direct crawler visibility.
-  const prerenderedContainer = `<div id="root">${page.contentHtml}</div>`;
-  pageHtml = pageHtml.replace('<div id="root"></div>', prerenderedContainer);
+  if (page.route === 'privacy') {
+    const localizedDir = path.join(pageDir, 'locales');
+    fs.mkdirSync(localizedDir, { recursive: true });
+    for (const lang of LANGUAGES) {
+      const canonical = page.canonical + (lang === 'en' ? '' : '?lang=' + lang);
+      fs.writeFileSync(path.join(localizedDir, lang + '.html'),
+        localizedPrivacyHtml(templateHtml, lang, canonical, alternateLinks), 'utf8');
+      console.log('Generated: privacy/_localized/' + lang + '.html');
+    }
+    pageHtml = localizedPrivacyHtml(templateHtml, 'en', page.canonical, alternateLinks);
+  } else {
+    pageHtml = pageHtml.replace('</head>', alternateLinks + '</head>');
+    const localeBootstrap = `<script>
+      (function () {
+        var supported = ['en', 'fr', 'de', 'es', 'it'];
+        var params = new URLSearchParams(window.location.search);
+        var lang = (params.get('lang') || 'en').toLowerCase();
+        if (!supported.includes(lang)) lang = 'en';
+        document.documentElement.setAttribute('lang', lang);
+        var path = window.location.pathname;
+        if (path !== '/' && !path.endsWith('/')) path += '/';
+        var canonical = document.querySelector('link[rel="canonical"]');
+        if (canonical) canonical.setAttribute('href', 'https://thehifly.com' + path + (lang === 'en' ? '' : '?lang=' + lang));
+      })();
+    </script>`;
+    pageHtml = pageHtml.replace('</head>', localeBootstrap + '</head>');
+    pageHtml = pageHtml.replace('<div id="root"></div>', '<div id="root">' + page.contentHtml + '</div>');
+  }
 
   const destFile = path.join(pageDir, 'index.html');
   fs.writeFileSync(destFile, pageHtml, 'utf8');

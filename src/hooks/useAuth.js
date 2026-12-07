@@ -1,8 +1,9 @@
+import { BACKEND_URL } from "@/lib/backendUrl";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import { isNativeMobileApp, getNativePlatform, openExternalUrl, openGoogleAuthSession, createNativeOAuthPkce, addNativeGoogleOAuthCallbackListener } from "@/lib/nativeBridge";
 
-const API = `${process.env.REACT_APP_BACKEND_URL}/api/auth`;
+const API = `${BACKEND_URL}/api/auth`;
 axios.defaults.withCredentials = true;
 
 // Attach Authorization and Bypass header if token is stored in localStorage
@@ -330,9 +331,13 @@ export const AuthProvider = ({ children }) => {
         return;
       }
 
+      // In local web development, use the origin of the running frontend.
+      // The backend config may point at production and must not override localhost.
       const redirectUri = isNativeIOS
         ? "com.googleusercontent.apps." + (clientId.endsWith(".apps.googleusercontent.com") ? clientId.slice(0, -".apps.googleusercontent.com".length) : clientId) + ":/oauth2redirect/google"
-        : (authConfig.google_redirect_uri || `${window.location.origin}/auth/callback`);
+        : (process.env.NODE_ENV === "development"
+          ? `${window.location.origin}/auth/callback`
+          : (authConfig.google_redirect_uri || `${window.location.origin}/auth/callback`));
 
       try {
         const { verifier, challenge, state } = await createPkcePair();

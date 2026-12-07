@@ -1,3 +1,4 @@
+import { BACKEND_URL } from "@/lib/backendUrl";
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import axios from "axios";
@@ -37,6 +38,7 @@ import { DEFAULT_PARAMS, mergeParams } from "@/lib/indicatorParams";
 import { displaySymbol } from "@/lib/format";
 import { useTranslation } from "@/i18n/LanguageContext";
 import { TEMPLATES } from "@/components/chart/PineEditorPanel";
+import { Menu } from "lucide-react";
 
 export const DEFAULT_INDICATORS = {
   ribbon: true,
@@ -88,6 +90,10 @@ export default function ChartPage() {
   const { t } = useTranslation();
   const { isMobile, isMobileLandscape, isMobilePortrait } = useMobileLayout();
   const [mobileTab, setMobileTab] = useState("watchlist");
+  const [mobileChartNavExpanded, setMobileChartNavExpanded] = useState(false);
+  const mobileBottomNavRef = useRef(null);
+  const mobileNavPointerStartRef = useRef(null);
+  const mobileTabBeforeProfileRef = useRef("watchlist");
   const [mobileNewsTab, setMobileNewsTab] = useState("symbol");
   const [selectedMobileNews, setSelectedMobileNews] = useState(null);
 
@@ -292,6 +298,24 @@ export default function ChartPage() {
     if (!userId) {
       workspaceLoadUserRef.current = null;
       setWorkspaceLoadedUserId(null);
+      // A logout or account switch must discard the previous account's named
+      // workspaces as well as its active chart state. Guests always get one
+      // clean, in-memory Default workspace and never inherit account data.
+      setWorkspaces([{
+        id: "default",
+        name: "Default",
+        interval: "1h",
+        indicators: DEFAULT_INDICATORS,
+        indicator_params: DEFAULT_PARAMS,
+        active_pinescript: TEMPLATES.emaRibbon,
+        pinescripts: DEFAULT_PINESCRIPTS,
+        vela_state: DEFAULT_VELA_STATE,
+      }]);
+      setActiveWorkspaceId("default");
+      setWorkspaceMenuOpen(false);
+      setNewWorkspaceDialogOpen(false);
+      setSaveAsDialogOpen(false);
+      setDeleteWorkspaceTarget(null);
       resetWorkspaceState();
       return;
     }
@@ -314,7 +338,7 @@ export default function ChartPage() {
     } catch (_) {}
 
     axios
-      .get(`${process.env.REACT_APP_BACKEND_URL}/api/user/workspaces`)
+      .get(`${BACKEND_URL}/api/user/workspaces`)
       .then((res) => {
         // Ignore a response belonging to an account that has since logged out or changed.
         if (workspaceLoadUserRef.current !== userId) return;
@@ -349,6 +373,21 @@ export default function ChartPage() {
     [watchlist.allSymbols, symbol, alertSymbols],
   );
   const { quotes } = useQuotes(quoteSymbols);
+  // Keep the live quote available to the alert callback without changing its identity
+  // on every quote tick (MainChart owns hover-driven Vela menus).
+  const currentChartQuotePriceRef = useRef(null);
+  currentChartQuotePriceRef.current = quotes[symbol]?.price;
+  const handleMainChartOpenAlert = useCallback((pointerPrice, paneKind) => {
+    const priceToUse = pointerPrice ?? cursorPriceRef.current ?? currentChartQuotePriceRef.current;
+    setAlertInitialPrice(priceToUse);
+    setAlertTargetPane(paneKind ?? null);
+    setEditAlertItem(null);
+    setAlertOpen(true);
+  }, []);
+  const handleMainChartCrosshairPriceChange = useCallback((price) => {
+    cursorPriceRef.current = price;
+  }, []);
+  const chartKnownSymbols = useMemo(() => [symbol], [symbol]);
   const { alerts, create: createAlert, update: updateAlert, remove: removeAlert, reset: resetAlert, triggeredCount } = useAlerts(quotes, user?.user_id);
 
   const handleCreateAlert = async (payload) => {
@@ -448,7 +487,7 @@ export default function ChartPage() {
     return workspaces.find((w) => w.id === activeWorkspaceId) || workspaces[0] || { name: "Default" };
   }, [workspaces, activeWorkspaceId]);
 
-  const handleSaveWorkspace = async (currentVelaState) => {
+  const handleSaveWorkspace = useCallback(async (currentVelaState) => {
     if (!user) {
       toast.error(t("prompts.pleaseSignInSaveWorkspace"));
       requireAuth(t("prompts.pleaseSignInSaveWorkspace"));
@@ -456,7 +495,7 @@ export default function ChartPage() {
     }
     try {
       const stateToSave = currentVelaState || velaState;
-      const res = await axios.put(`${process.env.REACT_APP_BACKEND_URL}/api/user/workspaces/${activeWorkspaceId}`, {
+      const res = await axios.put(`${BACKEND_URL}/api/user/workspaces/${activeWorkspaceId}`, {
         name: currentWorkspace.name,
         interval,
         indicators,
@@ -483,7 +522,7 @@ export default function ChartPage() {
       toast.error(t("chart.workspaceSaveError"));
       return false;
     }
-  };
+  }, [user, t, requireAuth, velaState, activeWorkspaceId, currentWorkspace, interval, indicators, storedParams, activePineScript, pineScripts]);
 
   const handleSelectWorkspace = async (ws) => {
     if (!ws || ws.id === activeWorkspaceId) return;
@@ -497,7 +536,7 @@ export default function ChartPage() {
 
     if (user) {
       try {
-        await axios.put(`${process.env.REACT_APP_BACKEND_URL}/api/user/workspaces/${ws.id}/activate`);
+        await axios.put(`${BACKEND_URL}/api/user/workspaces/${ws.id}/activate`);
       } catch (e) {
         console.warn("Failed to activate workspace on server:", e);
       }
@@ -505,10 +544,10 @@ export default function ChartPage() {
     toast.success(t("workspaces.workspaceLoaded", { name: ws.name }));
   };
 
-  const handleOpenWorkspaceMenu = (triggerBtn) => {
+  const handleOpenWorkspaceMenu = useCallback((triggerBtn) => {
     setWorkspaceMenuAnchor(triggerBtn || null);
     setWorkspaceMenuOpen((prev) => !prev);
-  };
+  }, []);
 
   const handleRequestNewWorkspace = () => {
     if (!user) {
@@ -532,7 +571,7 @@ export default function ChartPage() {
       return;
     }
     try {
-      const res = await axios.post(`${process.env.REACT_APP_BACKEND_URL}/api/user/workspaces`, {
+      const res = await axios.post(`${BACKEND_URL}/api/user/workspaces`, {
         name,
         interval,
         indicators,
@@ -567,7 +606,7 @@ export default function ChartPage() {
         macd: false,
         stochasticRsi: false,
       };
-      const res = await axios.post(`${process.env.REACT_APP_BACKEND_URL}/api/user/workspaces`, {
+      const res = await axios.post(`${BACKEND_URL}/api/user/workspaces`, {
         name,
         interval: "1h",
         indicators: emptyIndicators,
@@ -599,7 +638,7 @@ export default function ChartPage() {
       return;
     }
     try {
-      const res = await axios.put(`${process.env.REACT_APP_BACKEND_URL}/api/user/workspaces/${workspaceId}`, {
+      const res = await axios.put(`${BACKEND_URL}/api/user/workspaces/${workspaceId}`, {
         name: newName,
       });
       const updated = res.data?.workspace;
@@ -628,7 +667,7 @@ export default function ChartPage() {
     if (!user) return;
     try {
       const wsToDelete = workspaces.find((w) => w.id === workspaceId);
-      const res = await axios.delete(`${process.env.REACT_APP_BACKEND_URL}/api/user/workspaces/${workspaceId}`);
+      const res = await axios.delete(`${BACKEND_URL}/api/user/workspaces/${workspaceId}`);
       if (res.data?.ok) {
         const remaining = workspaces.filter((w) => w.id !== workspaceId);
         setWorkspaces(remaining);
@@ -660,6 +699,69 @@ export default function ChartPage() {
     }
   }, [theme]);
 
+  // Auto-collapse the expanded navigation after 3 seconds without interaction.
+  useEffect(() => {
+    if (!isMobilePortrait || mobileTab !== "chart" || !mobileChartNavExpanded) return undefined;
+    let timeoutId;
+    const scheduleCollapse = () => {
+      clearTimeout(timeoutId);
+      timeoutId = setTimeout(() => setMobileChartNavExpanded(false), 3000);
+    };
+    scheduleCollapse();
+    const handleInteraction = (event) => {
+      if (mobileBottomNavRef.current?.contains(event.target)) scheduleCollapse();
+    };
+    document.addEventListener("pointerdown", handleInteraction, true);
+    document.addEventListener("keydown", handleInteraction, true);
+    return () => {
+      clearTimeout(timeoutId);
+      document.removeEventListener("pointerdown", handleInteraction, true);
+      document.removeEventListener("keydown", handleInteraction, true);
+    };
+  }, [isMobilePortrait, mobileTab, mobileChartNavExpanded]);
+
+  // Collapse the expanded chart navigation after a brief tap outside it.
+  // Ignore drags and longer chart gestures so normal Vela interactions keep working.
+  useEffect(() => {
+    if (!isMobilePortrait || mobileTab !== "chart" || !mobileChartNavExpanded) {
+      mobileNavPointerStartRef.current = null;
+      return undefined;
+    }
+
+    const handlePointerDown = (event) => {
+      if (mobileBottomNavRef.current?.contains(event.target)) {
+        mobileNavPointerStartRef.current = null;
+        return;
+      }
+      mobileNavPointerStartRef.current = {
+        x: event.clientX,
+        y: event.clientY,
+        time: Date.now(),
+      };
+    };
+
+    const handlePointerUp = (event) => {
+      const start = mobileNavPointerStartRef.current;
+      mobileNavPointerStartRef.current = null;
+      if (!start || mobileBottomNavRef.current?.contains(event.target)) return;
+      const moved = Math.hypot(event.clientX - start.x, event.clientY - start.y);
+      const elapsed = Date.now() - start.time;
+      if (elapsed <= 300 && moved <= 12) setMobileChartNavExpanded(false);
+    };
+    const handlePointerCancel = () => {
+      mobileNavPointerStartRef.current = null;
+    };
+
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    document.addEventListener("pointerup", handlePointerUp, true);
+    document.addEventListener("pointercancel", handlePointerCancel, true);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown, true);
+      document.removeEventListener("pointerup", handlePointerUp, true);
+      document.removeEventListener("pointercancel", handlePointerCancel, true);
+    };
+  }, [isMobilePortrait, mobileTab, mobileChartNavExpanded]);
+
   // The chart workspace is mounted while hidden behind the mobile Watchlist tab.
   // Reapply its theme on the next frame after the Chart tab becomes visible.
   useEffect(() => {
@@ -670,44 +772,53 @@ export default function ChartPage() {
     return () => window.cancelAnimationFrame(frame);
   }, [isMobilePortrait, mobileTab, theme]);
 
+
   const toggleTheme = useCallback(() => {
     setTheme((prev) => (prev === "dark" ? "light" : "dark"));
   }, [setTheme]);
 
   return (
-    <div className={`h-screen w-screen flex flex-col bg-background text-foreground overflow-hidden ${theme}`} data-testid="chart-page">
+    <div className={`${isMobile ? "h-[100dvh]" : "h-screen"} w-screen flex flex-col bg-background text-foreground overflow-hidden ${theme}`} data-testid="chart-page">
       {/* Mobile Portrait / Mobile Landscape Layout */}
       {isMobile ? (
-        <div className="flex flex-col h-full w-full overflow-hidden">
+        <div className="relative flex flex-col h-full w-full overflow-hidden">
           {/* Top Bar on Mobile Portrait */}
           {isMobilePortrait && (
+            <div className={`z-40 bg-card/55 backdrop-blur-xl pt-[env(safe-area-inset-top,0px)] ${mobileTab === "watchlist" ? "absolute inset-x-0 top-0" : "shrink-0"}`}>
             <MobileTopBar
               symbol={symbol}
-              onOpenSearch={() => setSearchOpen(true)}
+              user={user}
+              currentWorkspaceName={currentWorkspace?.name || "Default"}
+              onOpenWorkspaceMenu={handleOpenWorkspaceMenu}
+              activeTab={mobileTab}
+              lists={listActions}
+              onAddSymbol={() => setSearchOpen(true)}
               theme={theme}
               onToggleTheme={toggleTheme}
-              onOpenProfile={() => setMobileTab("profile")}
-              onOpenChartSettings={
-                mobileTab === "chart"
-                  ? () => {
-                      mobileChartRef.current?.openSettings?.("Canvas");
-                    }
-                  : undefined
-              }
+              onOpenProfile={() => {
+                if (mobileTab === "profile") {
+                  setMobileTab(mobileTabBeforeProfileRef.current);
+                } else {
+                  mobileTabBeforeProfileRef.current = mobileTab;
+                  setMobileTab("profile");
+                }
+              }}
             />
+            </div>
           )}
 
           {/* Main Content Area on Mobile */}
           <div className="flex-1 min-h-0 flex flex-col relative">
             {/* Primary Watchlist View (Mobile Portrait) */}
             {isMobilePortrait && mobileTab === "watchlist" && (
-              <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-background" data-testid="mobile-watchlist-page">
-                <div className="flex-1 min-h-0 overflow-y-auto">
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-transparent" data-testid="mobile-watchlist-page">
+                <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
                   <Watchlist
                     sections={watchlist.sections}
                     quotes={quotes}
                     active={symbol}
                     isMobile={true}
+                    hideSwitcher={true}
                     onSelect={(s) => {
                       setSymbol(s);
                       setMobileTab("chart");
@@ -749,8 +860,6 @@ export default function ChartPage() {
                       toast.success(t("watchlist.sectionRenamed"));
                     }}
                     allLists={watchlist.lists}
-                    showExtHours={watchlist.showExtHours}
-                    onToggleExtHours={watchlist.toggleExtHours}
                     fontSize={fontSize}
                   />
                 </div>
@@ -761,7 +870,7 @@ export default function ChartPage() {
             {isMobilePortrait && mobileTab === "news" && (
               <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-background" data-testid="mobile-news-page" data-font-scale style={{ fontSize: `${fontSize}px`, "--font-scale": Number(fontSize) / 14 }}>
                 {/* News Sub-Tabs Header */}
-                <div className="h-10 shrink-0 border-b border-border bg-card flex items-center px-2 gap-2">
+                <div className="h-10 shrink-0 border-b border-border bg-card/55 backdrop-blur-xl flex items-center px-2 gap-2">
                   <button
                     type="button"
                     data-testid="mobile-news-tab-symbol"
@@ -790,13 +899,13 @@ export default function ChartPage() {
 
                 {/* News Sub-Tab Content */}
                 {mobileNewsTab === "symbol" ? (
-                  <div className="flex-1 min-h-0 overflow-y-auto tv-scroll p-2">
-                    <SymbolDetails symbol={symbol} quote={quotes[symbol]} showExtHours={watchlist.showExtHours} />
+                  <div className="flex-1 min-h-0 overflow-y-auto tv-scroll p-2 pb-[calc(132px+env(safe-area-inset-bottom,0px))]">
+                    <SymbolDetails symbol={symbol} quote={quotes[symbol]} />
                     <SymbolNews symbol={symbol} onSelectNews={setSelectedMobileNews} fontSize={fontSize} />
                   </div>
                 ) : (
                   <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                    <NewsPanel currentSymbol={symbol} onSelectNews={setSelectedMobileNews} fontSize={fontSize} />
+                    <NewsPanel currentSymbol={symbol} onSelectNews={setSelectedMobileNews} fontSize={fontSize} mobileBottomNavClearance />
                   </div>
                 )}
               </div>
@@ -805,7 +914,7 @@ export default function ChartPage() {
             {/* Full-Page Calendar View (Mobile Portrait) */}
             {isMobilePortrait && mobileTab === "calendar" && (
               <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-background" data-testid="mobile-calendar-page">
-                <CalendarPanel fontSize={fontSize} />
+                <CalendarPanel fontSize={fontSize} mobileBottomNavClearance />
               </div>
             )}
 
@@ -861,6 +970,7 @@ export default function ChartPage() {
                 ref={mobileChartRef}
                 key={`${user?.user_id || "anonymous"}-${activeWorkspaceId}`}
                 symbol={symbol}
+                knownSymbols={chartKnownSymbols}
                 interval={interval}
                 activePineScript={activePineScript}
                 pineScripts={pineScripts}
@@ -868,18 +978,10 @@ export default function ChartPage() {
                 onSaveWorkspace={handleSaveWorkspace}
                 currentWorkspaceName={currentWorkspace?.name || "Default"}
                 onOpenWorkspaceMenu={handleOpenWorkspaceMenu}
+                onOpenSymbolSearch={() => setSearchOpen(true)}
                 isPineEditorOpen={false}
-                onTogglePineEditor={() => {}}
-                onOpenAlert={(pointerPrice, paneKind) => {
-                  const priceToUse = pointerPrice ?? cursorPriceRef.current ?? quotes[symbol]?.price;
-                  setAlertInitialPrice(priceToUse);
-                  setAlertTargetPane(paneKind ?? null);
-                  setEditAlertItem(null);
-                  setAlertOpen(true);
-                }}
-                onCrosshairPriceChange={(price) => {
-                  cursorPriceRef.current = price;
-                }}
+                onOpenAlert={handleMainChartOpenAlert}
+                onCrosshairPriceChange={handleMainChartCrosshairPriceChange}
                 alerts={alerts}
                 flashedAlert={flashedAlert}
                 onRemoveAlert={removeAlert}
@@ -891,17 +993,26 @@ export default function ChartPage() {
                 indicators={indicators}
                 storedParams={storedParams}
                 canUsePineScript={canUseMobilePine}
+                isMobile={isMobile}
               />
             </main>
           </div>
 
-          {/* Bottom Nav Bar on Mobile Portrait */}
+          {/* Reserve the complete navigation + iOS safe-area height in the layout.
+              The translucent surface stays full-width without covering Watchlist rows
+              or Vela's own bottom toolbar. */}
           {isMobilePortrait && (
-            <MobileBottomNav
-              activeTab={mobileTab}
-              onSelectTab={(tab) => setMobileTab(tab)}
-              alertsBadgeCount={triggeredCount}
-            />
+            <div
+              data-testid="mobile-bottom-nav-slot"
+              className="relative z-20 h-[calc(68px+env(safe-area-inset-bottom,0px))] w-full shrink-0 border-t border-border bg-card/55 backdrop-blur-xl"
+            >
+              <MobileBottomNav
+                activeTab={mobileTab}
+                onSelectTab={(tab) => setMobileTab(tab)}
+                alertsBadgeCount={triggeredCount}
+              />
+              <div className="h-[env(safe-area-inset-bottom,0px)]" aria-hidden="true" />
+            </div>
           )}
         </div>
       ) : (
@@ -913,6 +1024,7 @@ export default function ChartPage() {
                 <MainChart
                   key={`${user?.user_id || "anonymous"}-${activeWorkspaceId}`}
                   symbol={symbol}
+                  knownSymbols={[symbol]}
                   interval={interval}
                   activePineScript={activePineScript}
                   pineScripts={pineScripts}
@@ -944,6 +1056,7 @@ export default function ChartPage() {
                   indicators={indicators}
                   storedParams={storedParams}
                   canUsePineScript={canUseMobilePine}
+                  isMobile={false}
                 />
               </div>
               {canUseMobilePine && (
@@ -1043,8 +1156,6 @@ export default function ChartPage() {
                         toast.success(t("watchlist.sectionRenamed"));
                       }}
                       allLists={watchlist.lists}
-                      showExtHours={watchlist.showExtHours}
-                      onToggleExtHours={watchlist.toggleExtHours}
                       fontSize={fontSize}
                     />
                   ) : rail === "news" ? (
@@ -1087,7 +1198,7 @@ export default function ChartPage() {
                   style={{ height: `${bottomHeight}px` }}
                   className="shrink-0 overflow-y-auto tv-scroll bg-background"
                 >
-                  <SymbolDetails symbol={symbol} quote={quotes[symbol]} showExtHours={watchlist.showExtHours} />
+                  <SymbolDetails symbol={symbol} quote={quotes[symbol]} />
                   <SymbolNews symbol={symbol} fontSize={fontSize} />
                 </div>
               </aside>
@@ -1131,6 +1242,7 @@ export default function ChartPage() {
         onRequireAuth={requireAuth}
       />
       <SymbolSearch
+        isMobile={isMobile}
         open={searchOpen}
         onOpenChange={(open) => {
           setSearchOpen(open);
@@ -1138,7 +1250,10 @@ export default function ChartPage() {
             setTargetSection(null);
           }
         }}
-        onSelect={setSymbol}
+        onSelect={(nextSymbol) => {
+          setSymbol(nextSymbol);
+          if (isMobile) setMobileTab("chart");
+        }}
         onAdd={addToWatchlist}
         has={watchlist.has}
       />

@@ -56,7 +56,7 @@ export const AlertDialog = ({
         {/* Header */}
         <div className="px-5 h-14 flex items-center justify-between border-b border-[#2a2e39]/60">
           <div className="flex items-center gap-2">
-            <DialogTitle className="text-[16px] font-semibold text-white">
+            <DialogTitle className="text-[13px] font-semibold text-white">
               {editAlert ? t("alerts.editAlertOn") : t("alerts.createAlertOn")}{" "}
               <span className="text-[#2962ff] ml-1">{displaySymbol(symbol)}</span>
             </DialogTitle>
@@ -154,7 +154,7 @@ export const AlertDialog = ({
             </div>
           </div>
 
-          {error && <div className="text-[12px] text-[#f23645]" data-testid="alert-error">{error}</div>}
+          {error && <div className="text-[13px] text-[#f23645]" data-testid="alert-error">{error}</div>}
 
           {/* Modal Actions */}
           <div className="flex justify-end gap-3 pt-3 border-t border-[#2a2e39]/50">
