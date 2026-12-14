@@ -14,7 +14,8 @@ jest.mock("@revenuecat/purchases-js", () => ({
   },
 }));
 
-let mockUser = { user_id: "user-123", email: "test@example.com" };
+const accountA = { user_id: "user-123", email: "test@example.com" };
+let mockUser = accountA;
 jest.mock("./useAuth", () => ({
   useAuth: () => ({
     user: mockUser,
@@ -42,6 +43,7 @@ describe("useSubscription hook automatic status verification", () => {
 
   beforeEach(() => {
     hookResult = {};
+    mockUser = accountA;
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -137,4 +139,81 @@ describe("useSubscription hook automatic status verification", () => {
     expect(container.querySelector('[data-testid="show-paywall"]').textContent).toBe("paywall-open");
     expect(container.querySelector('[data-testid="has-access"]').textContent).toBe("no");
   });
+
+  test("late status and sync responses from A do not settle the requests or state of B", async () => {
+    const statusA = deferred();
+    const statusB = deferred();
+    const syncA = deferred();
+    axios.get.mockImplementation((url) => {
+      if (url.endsWith("/status")) return mockUser === accountA ? statusA.promise : statusB.promise;
+      return Promise.resolve({ data: { account: mockUser?.user_id } });
+    });
+    axios.post.mockReturnValueOnce(syncA.promise);
+
+    await act(async () => { root.render(<TestComponent />); });
+    const oldFetch = hookResult.current.fetchStatus;
+    const oldSync = hookResult.current.syncRevenueCat;
+    let pendingSync;
+    act(() => { pendingSync = oldSync(); });
+
+    mockUser = { user_id: "account-b" };
+    await act(async () => { root.render(<TestComponent />); });
+    expect(hookResult.current.subStatus).toBeNull();
+    expect(hookResult.current.offerings).toEqual({ account: "account-b" });
+    expect(hookResult.current.loading).toBe(true);
+    const statusSignals = axios.get.mock.calls
+      .filter(([url]) => url.endsWith("/status")).map(([, config]) => config.signal);
+    expect(statusSignals.map((signal) => signal.aborted)).toEqual([true, false]);
+    expect(axios.post.mock.calls[0][2].signal.aborted).toBe(true);
+
+    await act(async () => {
+      statusA.resolve({ data: { status: "active", has_access: true } });
+      syncA.resolve({ data: { status: "active", has_access: true } });
+      expect(await pendingSync).toBeNull();
+      expect(await oldSync()).toBeNull();
+      expect(await oldFetch()).toBeNull();
+    });
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    expect(hookResult.current.subStatus).toBeNull();
+    expect(hookResult.current.loading).toBe(true);
+
+    await act(async () => {
+      statusB.resolve({ data: { status: "trial_expired", has_access: false } });
+    });
+    expect(hookResult.current.subStatus.status).toBe("trial_expired");
+    expect(hookResult.current.loading).toBe(false);
+  });
+
+  test("logout clears status and throttling even when A signs back in before the old response arrives", async () => {
+    await act(async () => { root.render(<TestComponent />); });
+    expect(hookResult.current.subStatus.status).toBe("active");
+
+    const lateStatus = deferred();
+    axios.get.mockReturnValueOnce(lateStatus.promise);
+    let pending;
+    act(() => { pending = hookResult.current.fetchStatus(); });
+
+    mockUser = null;
+    await act(async () => { root.render(<TestComponent />); });
+    expect(hookResult.current.subStatus).toBeNull();
+    expect(hookResult.current.loading).toBe(false);
+
+    mockUser = accountA;
+    await act(async () => { root.render(<TestComponent />); });
+    const calls = axios.get.mock.calls.filter(([url]) => url.endsWith("/status"));
+    expect(calls).toHaveLength(3);
+
+    await act(async () => {
+      lateStatus.resolve({ data: { status: "trial_expired", has_access: false } });
+      expect(await pending).toBeNull();
+    });
+    expect(hookResult.current.subStatus.status).toBe("active");
+  });
+
 });
+
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+}

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Edit2, Check, X, LogIn, LogOut, Moon, Sun, Type, UserRound, Zap, AlertCircle } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import pkg from "../../../package.json";
+import { ProfileVersions } from "@/components/auth/ProfileVersions";
 import {
   Dialog,
   DialogContent,
@@ -436,11 +436,8 @@ export const AccountMenu = ({
           </>
         )}
 
-        {/* Frontend Version */}
-        <div className="px-3 py-1.5 border-t border-border text-center">
-          <span className="text-[10px] text-muted-foreground" data-testid="frontend-version">
-            v{pkg.version}
-          </span>
+        <div className="px-3 py-1.5 border-t border-border text-[11px]">
+          <ProfileVersions webVersionTestId="frontend-version" />
         </div>
       </DropdownMenuContent>
     </DropdownMenu>

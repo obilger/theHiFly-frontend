@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import { Lock, Check, Sparkles, RefreshCw, ShieldCheck, AlertTriangle, Zap, X } from "lucide-react";
 import { Purchases, PurchasesError } from "@revenuecat/purchases-js";
 import { toast } from "sonner";
@@ -6,21 +6,63 @@ import { useAuth } from "@/hooks/useAuth";
 import { useTranslation } from "@/i18n/LanguageContext";
 import { isNativeMobileApp, purchaseNativePackage, restoreNativePurchases } from "@/lib/nativeBridge";
 
-export default function PaywallModal({ open, subStatus, offerings, onSync, onClose }) {
+const nativeErrorKeys = {
+  missing_key: "nativeStoreConfiguration",
+  invalid_key: "nativeStoreConfiguration",
+  unsupported_runtime: "nativeStoreUnsupported",
+  sdk_failure: "nativeStoreStartFailed",
+  identity_failure: "nativeStoreIdentity",
+  package_unavailable: "nativePlanUnavailable",
+};
+
+const syncDelays = [500, 1500, 2000, 2500, 3000];
+
+function waitForRetry(delay, signal) {
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, delay);
+    signal.addEventListener("abort", finish, { once: true });
+  });
+}
+
+export default function PaywallModal(props) {
   const { user, logout } = useAuth();
+  const userId = user?.user_id ?? null;
+  return <AccountPaywall key={userId ?? ""} {...props} userId={userId} logout={logout} />;
+}
+
+function AccountPaywall({ userId, logout, open, subStatus, offerings, onSync, onClose }) {
   const { t } = useTranslation();
   const [selectedPlan, setSelectedPlan] = useState("annual");
   const [purchasing, setPurchasing] = useState(false);
   const [message, setMessage] = useState("");
 
+  const signalRef = useRef(null);
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    signalRef.current = controller.signal;
+    return () => controller.abort();
+  }, []);
+
   if (!open) return null;
 
+  const native = isNativeMobileApp();
+  const nativeError = (code, defaultKey) => {
+    const key = Object.hasOwn(nativeErrorKeys, code) ? nativeErrorKeys[code] : defaultKey;
+    return t(`subscription.${key}`);
+  };
   const hasOfferings = Boolean(offerings?.current?.packages?.length);
 
   // Find monthly & annual packages to compute dynamic savings
   const allPkgs = offerings?.current?.packages || [];
-  const monthlyPkg = allPkgs.find((p) => p.plan_type === "monthly" || p.identifier?.toLowerCase().includes("monthly") || p.identifier?.toLowerCase().includes("month"));
-  const annualPkg = allPkgs.find((p) => p.plan_type === "annual" || p.identifier?.toLowerCase().includes("annual") || p.identifier?.toLowerCase().includes("year"));
+  const isPlan = (pkg, plan, pattern) =>
+    pkg.plan_type === plan || (!native && pattern.test(pkg.identifier || ""));
+  const monthlyPkg = allPkgs.find((pkg) => isPlan(pkg, "monthly", /month/i));
+  const annualPkg = allPkgs.find((pkg) => isPlan(pkg, "annual", /annual|year/i));
 
   let dynamicSavingsText = null;
   if (monthlyPkg?.price && annualPkg?.price && monthlyPkg.price > 0) {
@@ -33,7 +75,7 @@ export default function PaywallModal({ open, subStatus, offerings, onSync, onClo
 
   const packages = hasOfferings
     ? offerings.current.packages.map((pkg) => {
-        const isAnnual = pkg.plan_type === "annual" || pkg.identifier?.toLowerCase().includes("annual") || pkg.identifier?.toLowerCase().includes("year");
+        const isAnnual = isPlan(pkg, "annual", /annual|year/i);
         return {
           ...pkg,
           title: isAnnual ? t("subscription.annual") : t("subscription.monthly"),
@@ -46,55 +88,42 @@ export default function PaywallModal({ open, subStatus, offerings, onSync, onClo
       })
     : [];
 
+  const hasSelectedNativePlan = allPkgs.some((pkg) => pkg.plan_type === selectedPlan);
+
   const handleSubscribe = async () => {
+    const signal = signalRef.current;
+    if (!userId || !signal || signal.aborted) return;
     setPurchasing(true);
     setMessage("");
 
     // 1. If running inside the native mobile app container (iOS / Android), delegate purchase to native RevenueCat SDK
-    if (isNativeMobileApp()) {
+    if (native) {
       try {
-        const nativeRes = await purchaseNativePackage(selectedPlan, user?.user_id);
-        if (nativeRes?.userCancelled) {
-          setPurchasing(false);
+        const nativeRes = await purchaseNativePackage(selectedPlan, userId);
+        if (signal.aborted || nativeRes?.userCancelled) return;
+        if (!nativeRes?.success) {
+          if (nativeRes?.errorCode) console.warn("[NativeSubscriptions]", nativeRes.errorCode);
+          setMessage(nativeError(nativeRes?.errorCode, "purchaseFailed"));
           return;
         }
 
-        if (nativeRes?.success) {
-          setMessage(t("subscription.paymentSuccessActivating"));
-          const customerInfo = nativeRes?.customerInfo;
-          const activeEntitlements = customerInfo?.activeEntitlements || [];
-          const clientAppUserId = customerInfo?.originalAppUserId || user?.user_id;
-
-          const syncPayload = {
-            app_user_id: clientAppUserId,
-            entitlements: activeEntitlements.length > 0 ? activeEntitlements : null,
-          };
-
-          let activated = false;
-          const delays = [500, 1500, 2000, 2500, 3000];
-          for (let i = 0; i < delays.length; i++) {
-            await new Promise((resolve) => setTimeout(resolve, delays[i]));
-            const syncRes = onSync ? await onSync(syncPayload) : null;
-            if (syncRes && syncRes.has_access) {
-              activated = true;
-              break;
-            }
-          }
-
-          if (activated || activeEntitlements.length > 0) {
+        setMessage(t("subscription.paymentSuccessActivating"));
+        for (const delay of syncDelays) {
+          await waitForRetry(delay, signal);
+          if (signal.aborted) return;
+          const syncRes = onSync ? await onSync() : null;
+          if (signal.aborted) return;
+          if (syncRes?.has_access && syncRes.status === "active") {
             toast.success(t("subscription.subscriptionActivated"));
             if (onClose) onClose();
-          } else {
-            setMessage(t("subscription.noActiveSubscription"));
+            return;
           }
-        } else {
-          setMessage(nativeRes?.error || t("subscription.purchaseFailed"));
         }
-      } catch (nativeErr) {
-        console.error("Native purchase error:", nativeErr);
-        setMessage(nativeErr?.message || t("subscription.purchaseFailed"));
+        setMessage(t("subscription.noActiveSubscription"));
+      } catch {
+        if (!signal.aborted) setMessage(t("subscription.purchaseFailed"));
       } finally {
-        setPurchasing(false);
+        if (!signal.aborted) setPurchasing(false);
       }
       return;
     }
@@ -104,6 +133,11 @@ export default function PaywallModal({ open, subStatus, offerings, onSync, onClo
       if (Purchases.isConfigured()) {
         const instance = Purchases.getSharedInstance();
         const rcOfferings = await instance.getOfferings();
+        if (signal.aborted) return;
+        if (instance.getAppUserId() !== userId) {
+          setMessage(t("subscription.purchaseFailed"));
+          return;
+        }
         const availablePkgs = rcOfferings?.current?.availablePackages || [];
 
         if (availablePkgs.length > 0) {
@@ -114,11 +148,12 @@ export default function PaywallModal({ open, subStatus, offerings, onSync, onClo
 
           try {
             try {
-              sessionStorage.setItem("pending_stripe_checkout", "1");
-              localStorage.setItem("pending_stripe_checkout", Date.now().toString());
+              sessionStorage.setItem("pending_stripe_checkout", userId);
+              localStorage.setItem("pending_stripe_checkout", userId);
             } catch (e) {}
 
             const purchaseResult = await instance.purchasePackage(matchedPkg);
+            if (signal.aborted) return;
             setMessage(t("subscription.paymentSuccessActivating"));
 
             const customerInfo = purchaseResult?.customerInfo;
@@ -132,11 +167,12 @@ export default function PaywallModal({ open, subStatus, offerings, onSync, onClo
 
             // Polling retry mechanism to allow RevenueCat/Stripe backend propagation
             let activated = false;
-            const delays = [500, 1500, 2000, 2500, 3000];
 
-            for (let i = 0; i < delays.length; i++) {
-              await new Promise((resolve) => setTimeout(resolve, delays[i]));
+            for (const delay of syncDelays) {
+              await waitForRetry(delay, signal);
+              if (signal.aborted) return;
               const syncRes = onSync ? await onSync(syncPayload) : null;
+              if (signal.aborted) return;
               if (syncRes && syncRes.has_access) {
                 activated = true;
                 break;
@@ -144,14 +180,18 @@ export default function PaywallModal({ open, subStatus, offerings, onSync, onClo
             }
 
             if (activated || activeEntitlements.length > 0) {
-              sessionStorage.removeItem("pending_stripe_checkout");
-              localStorage.removeItem("pending_stripe_checkout");
+              for (const storage of [sessionStorage, localStorage]) {
+                if (storage.getItem("pending_stripe_checkout") === userId) {
+                  storage.removeItem("pending_stripe_checkout");
+                }
+              }
               toast.success(t("subscription.subscriptionActivated"));
               if (onClose) onClose();
             } else {
               setMessage(t("subscription.noActiveSubscription"));
             }
           } catch (purchaseErr) {
+            if (signal.aborted) return;
             if (purchaseErr instanceof PurchasesError && purchaseErr.errorCode === "PURCHASE_CANCELLED") {
               console.log("User cancelled purchase flow.");
             } else {
@@ -165,57 +205,65 @@ export default function PaywallModal({ open, subStatus, offerings, onSync, onClo
 
       setMessage(t("subscription.webCheckoutUnavailable"));
     } catch (err) {
+      if (signal.aborted) return;
       console.error("Subscription error:", err);
       setMessage(err?.message || t("subscription.purchaseFailed"));
     } finally {
-      setPurchasing(false);
+      if (!signal.aborted) setPurchasing(false);
     }
   };
 
   const handleRestore = async () => {
+    const signal = signalRef.current;
+    if (!userId || !signal || signal.aborted) return;
     setPurchasing(true);
     setMessage(t("subscription.restoring"));
 
     // In native mobile app, restore purchases using native RevenueCat SDK first
-    if (isNativeMobileApp()) {
+    if (native) {
       try {
-        const nativeRes = await restoreNativePurchases();
-        const activeEntitlements = nativeRes?.customerInfo?.activeEntitlements || [];
-        const clientAppUserId = nativeRes?.customerInfo?.originalAppUserId || user?.user_id;
+        const nativeRes = await restoreNativePurchases(userId);
+        if (signal.aborted) return;
+        if (nativeRes?.userCancelled) {
+          setMessage("");
+          return;
+        }
+        if (!nativeRes?.success) {
+          if (nativeRes?.errorCode) console.warn("[NativeSubscriptions]", nativeRes.errorCode);
+          setMessage(nativeError(nativeRes?.errorCode, "restoreFailed"));
+          return;
+        }
 
-        const syncPayload = {
-          app_user_id: clientAppUserId,
-          entitlements: activeEntitlements.length > 0 ? activeEntitlements : null,
-        };
-
-        const res = onSync ? await onSync(syncPayload) : null;
-        if (res && res.has_access) {
+        const res = onSync ? await onSync() : null;
+        if (signal.aborted) return;
+        if (res?.has_access && res.status === "active") {
           setMessage(t("subscription.restoreSuccess"));
           toast.success(t("subscription.restoreSuccess"));
         } else {
           setMessage(t("subscription.restoreFailed"));
         }
-      } catch (nativeErr) {
-        console.error("Native restore error:", nativeErr);
-        setMessage(t("subscription.restoreFailed"));
+      } catch {
+        if (!signal.aborted) setMessage(t("subscription.restoreFailed"));
       } finally {
-        setPurchasing(false);
+        if (!signal.aborted) setPurchasing(false);
       }
       return;
     }
 
     try {
       const res = onSync ? await onSync() : null;
+      if (signal.aborted) return;
       if (res && res.has_access) {
         setMessage(t("subscription.restoreSuccess"));
       } else {
         setMessage(t("subscription.restoreFailed"));
       }
     } catch (err) {
+      if (signal.aborted) return;
       console.error("Restore error:", err);
       setMessage(t("subscription.revenueCatError"));
     } finally {
-      setPurchasing(false);
+      if (!signal.aborted) setPurchasing(false);
     }
   };
 
@@ -301,7 +349,8 @@ export default function PaywallModal({ open, subStatus, offerings, onSync, onClo
         {hasOfferings ? (
           <div className="grid grid-cols-2 gap-3">
             {packages.map((pkg) => {
-              const isSelected = selectedPlan === pkg.plan_type || selectedPlan === pkg.identifier;
+              const isSelected = native ? selectedPlan === pkg.plan_type
+                : selectedPlan === pkg.plan_type || selectedPlan === pkg.identifier;
               return (
                 <button
                   key={pkg.identifier}
@@ -329,7 +378,7 @@ export default function PaywallModal({ open, subStatus, offerings, onSync, onClo
           <div className="bg-[#f23645]/10 border border-[#f23645]/30 rounded-xl p-4 flex flex-col gap-1 text-xs text-[#f23645]">
             <div className="flex items-start gap-2 font-semibold">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{t("subscription.offeringsUnavailable")}</span>
+              <span>{native ? nativeError(offerings?.nativeErrorCode, "offeringsUnavailable") : t("subscription.offeringsUnavailable")}</span>
             </div>
             {offerings?.error && (
               <div className="text-[11px] text-[#b2b5be] pl-6 font-mono break-all mt-1">
@@ -359,7 +408,7 @@ export default function PaywallModal({ open, subStatus, offerings, onSync, onClo
           <button
             type="button"
             onClick={handleSubscribe}
-            disabled={purchasing || !hasOfferings}
+            disabled={!userId || purchasing || !hasOfferings || (native && !hasSelectedNativePlan)}
             className="w-full py-3.5 bg-[#2962ff] hover:bg-[#1e53e5] text-white font-semibold rounded-xl transition-colors shadow-lg shadow-blue-600/20 flex items-center justify-center gap-2 text-sm disabled:opacity-50"
           >
             {purchasing ? (
@@ -376,7 +425,7 @@ export default function PaywallModal({ open, subStatus, offerings, onSync, onClo
             <button
               type="button"
               onClick={handleRestore}
-              disabled={purchasing}
+              disabled={!userId || purchasing}
               className="hover:text-white transition-colors underline underline-offset-2"
             >
               {t("subscription.restorePurchases")}

@@ -256,18 +256,19 @@ export default function ChartPage() {
       setSearchParams({}, { replace: true });
     }
 
-    // Check if returning from Stripe checkout redirect (check both sessionStorage and localStorage)
-    const pendingCheckout = sessionStorage.getItem("pending_stripe_checkout") || localStorage.getItem("pending_stripe_checkout");
-    if (pendingCheckout) {
-      sessionStorage.removeItem("pending_stripe_checkout");
-      localStorage.removeItem("pending_stripe_checkout");
+    const accountId = user?.user_id;
+    const checkoutStores = accountId ? [sessionStorage, localStorage].filter(
+      (storage) => storage.getItem("pending_stripe_checkout") === accountId
+    ) : [];
+    if (checkoutStores.length > 0) {
+      checkoutStores.forEach((storage) => storage.removeItem("pending_stripe_checkout"));
       syncRevenueCat().then((res) => {
         if (res && res.has_access) {
           toast.success(t("subscription.subscriptionActivated"));
         }
       });
     }
-  }, [searchParams, setSearchParams, syncRevenueCat, t]);
+  }, [searchParams, setSearchParams, syncRevenueCat, t, user?.user_id]);
 
   // Toast trigger on subscription activation transition
   const prevSubStatusRef = useRef(subStatus?.status);

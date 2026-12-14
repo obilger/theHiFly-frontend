@@ -1,5 +1,11 @@
 export const translations = {
   "en": {
+    "profileVersions": {
+      "appVersion": "App version",
+      "build": "Build",
+      "webVersion": "Web version",
+      "unavailable": "Unavailable"
+    },
     "auth": {
       "myAccount": "My account",
       "guest": "Guest",
@@ -173,6 +179,11 @@ export const translations = {
       "noActiveSubscription": "No active subscription found for this account. Please verify your purchase or try restoring purchases.",
       "revenueCatError": "Unable to connect to RevenueCat subscription services. Please try again later.",
       "purchaseFailed": "Subscription error. Please try again.",
+      "nativeStoreConfiguration": "The app’s store configuration is incomplete.",
+      "nativeStoreUnsupported": "Purchases require a compatible version of the mobile app.",
+      "nativeStoreStartFailed": "The app could not start the store service. Restart the app and try again.",
+      "nativeStoreIdentity": "The store account could not be synchronized. Sign in again before trying.",
+      "nativePlanUnavailable": "This subscription plan is unavailable in the store.",
       "restoreSuccess": "Subscriptions verified successfully!",
       "restoreFailed": "No active subscription found to restore.",
       "offeringsUnavailable": "Unable to load subscription plans from RevenueCat. Please verify your RevenueCat API configuration.",
@@ -632,6 +643,12 @@ export const translations = {
     }
   },
   "fr": {
+    "profileVersions": {
+      "appVersion": "Version de l’application",
+      "build": "Numéro de build",
+      "webVersion": "Version web",
+      "unavailable": "Indisponible"
+    },
     "auth": {
       "myAccount": "Mon compte",
       "guest": "Invité",
@@ -805,6 +822,11 @@ export const translations = {
       "noActiveSubscription": "Aucun abonnement actif trouvé pour ce compte. Veuillez vérifier votre achat ou tenter la restauration.",
       "revenueCatError": "Impossible de se connecter au service d'abonnement RevenueCat. Veuillez réessayer ultérieurement.",
       "purchaseFailed": "Erreur lors de la souscription. Veuillez réessayer.",
+      "nativeStoreConfiguration": "La configuration de la boutique dans l’application est incomplète.",
+      "nativeStoreUnsupported": "Les achats nécessitent une version compatible de l’application mobile.",
+      "nativeStoreStartFailed": "L’application n’a pas pu démarrer le service d’achat. Redémarrez-la et réessayez.",
+      "nativeStoreIdentity": "Le compte d’achat n’a pas pu être synchronisé. Reconnectez-vous avant de réessayer.",
+      "nativePlanUnavailable": "Ce forfait d’abonnement est indisponible dans la boutique.",
       "restoreSuccess": "Abonnements vérifiés avec succès !",
       "restoreFailed": "Aucun abonnement actif trouvé à restaurer.",
       "offeringsUnavailable": "Impossible de charger les forfaits depuis RevenueCat. Veuillez vérifier la configuration API RevenueCat.",
@@ -1264,6 +1286,12 @@ export const translations = {
     }
   },
   "de": {
+    "profileVersions": {
+      "appVersion": "App-Version",
+      "build": "Buildnummer",
+      "webVersion": "Webversion",
+      "unavailable": "Nicht verfügbar"
+    },
     "auth": {
       "myAccount": "Mein Konto",
       "guest": "Gast",
@@ -1446,6 +1474,11 @@ export const translations = {
       "noActiveSubscription": "Kein aktives Abonnement für dieses Konto gefunden.",
       "revenueCatError": "Verbindung zu den Abonnementdiensten fehlgeschlagen. Bitte versuchen Sie es später erneut.",
       "purchaseFailed": "Abonnementfehler. Bitte versuchen Sie es erneut.",
+      "nativeStoreConfiguration": "Die Store-Konfiguration der App ist unvollständig.",
+      "nativeStoreUnsupported": "Käufe erfordern eine kompatible Version der mobilen App.",
+      "nativeStoreStartFailed": "Der Store-Dienst konnte nicht gestartet werden. Starte die App neu und versuche es erneut.",
+      "nativeStoreIdentity": "Das Store-Konto konnte nicht synchronisiert werden. Melde dich erneut an und versuche es noch einmal.",
+      "nativePlanUnavailable": "Dieses Abonnement ist im Store nicht verfügbar.",
       "restoreSuccess": "Abonnements erfolgreich verifiziert!",
       "restoreFailed": "Kein aktives Abonnement zum Wiederherstellen gefunden.",
       "offeringsUnavailable": "Abonnementpläne konnten nicht geladen werden.",
@@ -1905,6 +1938,12 @@ export const translations = {
     }
   },
   "es": {
+    "profileVersions": {
+      "appVersion": "Versión de la aplicación",
+      "build": "Número de compilación",
+      "webVersion": "Versión web",
+      "unavailable": "No disponible"
+    },
     "auth": {
       "myAccount": "Mi cuenta",
       "guest": "Invitado",
@@ -2087,6 +2126,11 @@ export const translations = {
       "noActiveSubscription": "No se ha encontrado ninguna suscripción activa para esta cuenta.",
       "revenueCatError": "No se ha podido conectar con los servicios de RevenueCat. Inténtalo más tarde.",
       "purchaseFailed": "Error en la suscripción. Por favor, inténtalo de nuevo.",
+      "nativeStoreConfiguration": "La configuración de la tienda en la aplicación está incompleta.",
+      "nativeStoreUnsupported": "Las compras requieren una versión compatible de la aplicación móvil.",
+      "nativeStoreStartFailed": "La aplicación no pudo iniciar el servicio de compras. Reiníciala e inténtalo de nuevo.",
+      "nativeStoreIdentity": "No se pudo sincronizar la cuenta de compras. Vuelve a iniciar sesión antes de intentarlo.",
+      "nativePlanUnavailable": "Este plan de suscripción no está disponible en la tienda.",
       "restoreSuccess": "¡Suscripciones verificadas con éxito!",
       "restoreFailed": "No se encontró ninguna suscripción para restaurar.",
       "offeringsUnavailable": "No se pudieron cargar los planes de suscripción.",
@@ -2546,6 +2590,12 @@ export const translations = {
     }
   },
   "it": {
+    "profileVersions": {
+      "appVersion": "Versione dell’app",
+      "build": "Numero di build",
+      "webVersion": "Versione web",
+      "unavailable": "Non disponibile"
+    },
     "auth": {
       "myAccount": "Il mio account",
       "guest": "Ospite",
@@ -2728,6 +2778,11 @@ export const translations = {
       "noActiveSubscription": "Nessun abbonamento attivo trovato per questo account.",
       "revenueCatError": "Impossibile connettersi ai servizi RevenueCat. Riprova più tardi.",
       "purchaseFailed": "Errore durante l'abbonamento. Riprova.",
+      "nativeStoreConfiguration": "La configurazione dello store nell’app è incompleta.",
+      "nativeStoreUnsupported": "Gli acquisti richiedono una versione compatibile dell’app mobile.",
+      "nativeStoreStartFailed": "L’app non ha potuto avviare il servizio di acquisto. Riavviala e riprova.",
+      "nativeStoreIdentity": "Non è stato possibile sincronizzare l’account dello store. Accedi di nuovo prima di riprovare.",
+      "nativePlanUnavailable": "Questo piano di abbonamento non è disponibile nello store.",
       "restoreSuccess": "Abbonamenti verificati con successo!",
       "restoreFailed": "Nessun abbonamento trovato da ripristinare.",
       "offeringsUnavailable": "Impossibile caricare i piani di abbonamento.",

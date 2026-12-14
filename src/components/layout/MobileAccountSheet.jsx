@@ -13,7 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/i18n/LanguageContext";
 import { toast } from "sonner";
-import pkg from "../../../package.json";
+import { ProfileVersions } from "@/components/auth/ProfileVersions";
 
 const formatSubscriptionDate = (dateString) => {
   if (!dateString) return "";
@@ -349,11 +349,8 @@ export const MobileAccountContent = ({
           </div>
         )}
 
-        {/* Frontend Version */}
-        <div className="pt-2 pb-4 text-center">
-          <span className="text-[14px] text-muted-foreground" data-testid="mobile-frontend-version">
-            v{pkg.version}
-          </span>
+        <div className="pt-2 pb-4 text-sm">
+          <ProfileVersions webVersionTestId="mobile-frontend-version" />
         </div>
       </div>
 
@@ -707,11 +704,8 @@ export const MobileAccountSheet = ({
             </div>
           )}
 
-          {/* Frontend Version */}
-          <div className="pt-2 pb-4 text-center">
-            <span className="text-[14px] text-muted-foreground" data-testid="mobile-sheet-frontend-version">
-              v{pkg.version}
-            </span>
+          <div className="pt-2 pb-4 text-sm">
+            <ProfileVersions webVersionTestId="mobile-sheet-frontend-version" />
           </div>
 
         </div>

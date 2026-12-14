@@ -1,7 +1,7 @@
 import { BACKEND_URL } from "@/lib/backendUrl";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
-import { isNativeMobileApp, getNativePlatform, openExternalUrl, openGoogleAuthSession, createNativeOAuthPkce, addNativeGoogleOAuthCallbackListener } from "@/lib/nativeBridge";
+import { isNativeMobileApp, getNativePlatform, openExternalUrl, openGoogleAuthSession, createNativeOAuthPkce, addNativeGoogleOAuthCallbackListener, syncNativeSubscriptionUser } from "@/lib/nativeBridge";
 
 const API = `${BACKEND_URL}/api/auth`;
 axios.defaults.withCredentials = true;
@@ -143,6 +143,10 @@ const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(undefined);
+  const subscriptionUserId = user === undefined ? undefined : user?.user_id ?? null;
+  useLayoutEffect(() => {
+    if (subscriptionUserId !== undefined) syncNativeSubscriptionUser(subscriptionUserId);
+  }, [subscriptionUserId]);
   const [config, setConfig] = useState({ signup_enabled: true, google_client_id: "", google_redirect_uri: "" });
   const [bypassToken, setBypassTokenState] = useState(() => {
     if (typeof window !== "undefined") {
@@ -297,6 +301,11 @@ export const AuthProvider = ({ children }) => {
       return data;
     },
     logout: async () => {
+      if (isNativeMobileApp()) {
+        authOperationRef.current += 1;
+        syncNativeSubscriptionUser(null);
+        setUser(null);
+      }
       try {
         await axios.post(`${API}/logout`);
       } finally {

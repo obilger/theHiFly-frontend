@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { AccountMenu } from "./AccountMenu";
 import { MobileAccountContent, MobileAccountSheet } from "../layout/MobileAccountSheet";
 import pkg from "../../../package.json";
+import { LanguageProvider } from "@/i18n/LanguageContext";
 
 jest.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -13,14 +14,6 @@ jest.mock("@/hooks/useAuth", () => ({
     updateProfile: jest.fn(),
   }),
   formatApiError: (err) => err,
-}));
-
-jest.mock("@/i18n/LanguageContext", () => ({
-  useTranslation: () => ({
-    t: (key) => key,
-    lang: "en",
-    setLang: jest.fn(),
-  }),
 }));
 
 // Mock DropdownMenu to render content directly in test
@@ -56,16 +49,22 @@ describe("AccountMenu and MobileAccountSheet version and language display", () =
     });
     container.remove();
     container = null;
+    delete window.IS_THEHIFLY_NATIVE_APP;
+    delete window.ReactNativeWebView;
+    localStorage.removeItem("app-language");
   });
 
-  test("AccountMenu displays v{version} and language options without flag icons", async () => {
+  test("AccountMenu displays the web version and language options without flag icons", async () => {
     await act(async () => {
       root.render(<AccountMenu />);
     });
 
     const versionEl = container.querySelector('[data-testid="frontend-version"]');
     expect(versionEl).not.toBeNull();
-    expect(versionEl.textContent.trim()).toBe(`v${pkg.version}`);
+    expect(versionEl.textContent.trim()).toBe(pkg.version);
+    expect(container.textContent).toContain("Web version");
+    expect(container.textContent).not.toContain("App version");
+    expect(container.querySelector('[data-testid="native-build-version"]')).toBeNull();
 
     const langSelect = container.querySelector('[data-testid="account-language-select"]');
     expect(langSelect).not.toBeNull();
@@ -84,14 +83,17 @@ describe("AccountMenu and MobileAccountSheet version and language display", () =
     ]);
   });
 
-  test("MobileAccountContent displays v{version} and language options without flag icons", async () => {
+  test("MobileAccountContent displays the web version and language options without flag icons", async () => {
     await act(async () => {
       root.render(<MobileAccountContent />);
     });
 
     const versionEl = container.querySelector('[data-testid="mobile-frontend-version"]');
     expect(versionEl).not.toBeNull();
-    expect(versionEl.textContent.trim()).toBe(`v${pkg.version}`);
+    expect(versionEl.textContent.trim()).toBe(pkg.version);
+    expect(container.textContent).toContain("Web version");
+    expect(container.textContent).not.toContain("App version");
+    expect(container.querySelector('[data-testid="native-build-version"]')).toBeNull();
 
     const langSelect = container.querySelector('[data-testid="mobile-account-language-select"]');
     expect(langSelect).not.toBeNull();
@@ -109,13 +111,91 @@ describe("AccountMenu and MobileAccountSheet version and language display", () =
     ]);
   });
 
-  test("MobileAccountSheet displays v{version} at bottom", async () => {
+  test("MobileAccountSheet displays the web version at bottom", async () => {
     await act(async () => {
       root.render(<MobileAccountSheet open={true} onOpenChange={() => {}} />);
     });
 
     const versionEl = container.querySelector('[data-testid="mobile-sheet-frontend-version"]');
     expect(versionEl).not.toBeNull();
-    expect(versionEl.textContent.trim()).toBe(`v${pkg.version}`);
+    expect(versionEl.textContent.trim()).toBe(pkg.version);
+    expect(container.textContent).toContain("Web version");
+    expect(container.textContent).not.toContain("App version");
+    expect(container.querySelector('[data-testid="native-build-version"]')).toBeNull();
   });
+
+  test.each([
+    ["iOS", "1.1.2", "3", MobileAccountContent],
+    ["Android", "2.0.4", "125", MobileAccountSheet],
+  ])("labels the installed %s version and build separately from the web version", async (_platform, appVersion, buildVersion, Account) => {
+    window.IS_THEHIFLY_NATIVE_APP = true;
+    const postMessage = jest.fn((raw) => {
+      const { actionId } = JSON.parse(raw);
+      window.__THEHIFLY_NATIVE_BRIDGE_CALLBACK({
+        type: "NATIVE_APP_INFO_RESULT", actionId, success: true, appVersion, buildVersion,
+      });
+    });
+    window.ReactNativeWebView = { postMessage };
+
+    await act(async () => {
+      root.render(<Account open={true} onOpenChange={() => {}} />);
+    });
+
+    expect(JSON.parse(postMessage.mock.calls[0][0]).type).toBe("GET_NATIVE_APP_INFO");
+    expect(container.textContent).toContain("App version");
+    expect(container.querySelector('[data-testid="native-app-version"]').textContent).toBe(appVersion);
+    expect(container.textContent).toContain("Build");
+    expect(container.querySelector('[data-testid="native-build-version"]').textContent).toBe(buildVersion);
+    expect(container.textContent).toContain("Web version");
+    expect(container.textContent).toContain(pkg.version);
+  });
+
+  test("an old native wrapper never uses the web version for unavailable native values", async () => {
+    window.IS_THEHIFLY_NATIVE_APP = true;
+    window.ReactNativeWebView = { postMessage: jest.fn() };
+    jest.useFakeTimers();
+    try {
+      await act(async () => { root.render(<MobileAccountContent />); });
+      await act(async () => { jest.advanceTimersByTime(2000); });
+      expect(container.querySelector('[data-testid="native-app-version"]').textContent).toBe("Unavailable");
+      expect(container.querySelector('[data-testid="native-build-version"]').textContent).toBe("Unavailable");
+      expect(container.querySelector('[data-testid="mobile-frontend-version"]').textContent).toBe(pkg.version);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test.each([
+    ["fr", "Version de l’application", "Numéro de build", "Version web", "Indisponible"],
+    ["de", "App-Version", "Buildnummer", "Webversion", "Nicht verfügbar"],
+    ["es", "Versión de la aplicación", "Número de compilación", "Versión web", "No disponible"],
+    ["it", "Versione dell’app", "Numero di build", "Versione web", "Non disponibile"],
+  ])("changing the profile language to %s translates the labels and unavailable values", async (locale, appLabel, buildLabel, webLabel, unavailable) => {
+    window.IS_THEHIFLY_NATIVE_APP = true;
+    window.ReactNativeWebView = {
+      postMessage(raw) {
+        const { actionId } = JSON.parse(raw);
+        window.__THEHIFLY_NATIVE_BRIDGE_CALLBACK({
+          type: "NATIVE_APP_INFO_RESULT", actionId, success: true, appVersion: "1.1.2", buildVersion: null,
+        });
+      },
+    };
+    await act(async () => {
+      root.render(<LanguageProvider><MobileAccountContent /></LanguageProvider>);
+    });
+    const langSelect = container.querySelector('[data-testid="mobile-account-language-select"]');
+    expect(container.textContent).toContain("Web version");
+
+    await act(async () => {
+      langSelect.value = locale;
+      langSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(container.textContent).toContain(appLabel);
+    expect(container.textContent).toContain(buildLabel);
+    expect(container.textContent).toContain(webLabel);
+    expect(container.querySelector('[data-testid="native-app-version"]').textContent).toBe("1.1.2");
+    expect(container.querySelector('[data-testid="native-build-version"]').textContent).toBe(unavailable);
+    expect(container.querySelector('[data-testid="mobile-frontend-version"]').textContent).toBe(pkg.version);
+  });
+
 });

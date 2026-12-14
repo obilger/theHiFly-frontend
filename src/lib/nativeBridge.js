@@ -141,11 +141,41 @@ export const postNativeBridgeMessage = (type, payload = {}, timeoutMs = 0) => {
   });
 };
 
+const versionString = (value) => typeof value === "string" && value.trim() ? value.trim() : null;
+
+export const getNativeAppInfo = async () => {
+  try {
+    const response = await postNativeBridgeMessage("GET_NATIVE_APP_INFO", {}, 2000);
+    if (response?.type !== "NATIVE_APP_INFO_RESULT" || !response.success) return null;
+    return {
+      appVersion: versionString(response.appVersion),
+      buildVersion: versionString(response.buildVersion),
+    };
+  } catch {
+    // Older wrappers may not reply to this action.
+    return null;
+  }
+};
+
+// Older native builds cannot confirm the RevenueCat account before a store action.
+const hasSubscriptionIdentityBridge = () =>
+  typeof window !== "undefined" && window.THEHIFLY_NATIVE_SUBSCRIPTIONS_V2 === true;
+
+export const syncNativeSubscriptionUser = (appUserId) => {
+  if (!hasSubscriptionIdentityBridge()) return;
+  return postNativeBridgeMessage("SYNC_NATIVE_SUBSCRIPTION_USER", { appUserId }, 15000)
+    .then(({ errorCode }) => {
+      if (errorCode) console.warn("[NativeSubscriptions]", errorCode);
+    })
+    .catch(() => console.warn("[NativeSubscriptions] identity_bridge_unavailable"));
+};
+
 /**
  * Trigger native In-App Purchase via StoreKit (iOS) or Google Play (Android).
  * Timeout is disabled (0) to allow the user full time to interact with Apple StoreKit / Test Store modal.
  */
 export const purchaseNativePackage = async (planType, appUserId) => {
+  if (!hasSubscriptionIdentityBridge()) return { success: false, errorCode: "unsupported_runtime" };
   const result = await postNativeBridgeMessage('PURCHASE_NATIVE_PACKAGE', {
     planType,
     appUserId,
@@ -157,16 +187,18 @@ export const purchaseNativePackage = async (planType, appUserId) => {
  * Trigger native In-App Purchase restoration.
  * Timeout is disabled (0) while waiting for App Store credentials / Apple ID prompt.
  */
-export const restoreNativePurchases = async () => {
-  const result = await postNativeBridgeMessage('RESTORE_NATIVE_PURCHASES', {}, 0);
+export const restoreNativePurchases = async (appUserId) => {
+  if (!hasSubscriptionIdentityBridge()) return { success: false, errorCode: "unsupported_runtime" };
+  const result = await postNativeBridgeMessage('RESTORE_NATIVE_PURCHASES', { appUserId }, 0);
   return result;
 };
 
 /**
  * Request native RevenueCat offerings.
  */
-export const getNativeOfferings = async () => {
-  const result = await postNativeBridgeMessage('GET_NATIVE_OFFERINGS');
+export const getNativeOfferings = async (appUserId) => {
+  if (!hasSubscriptionIdentityBridge()) return { success: false, errorCode: "unsupported_runtime" };
+  const result = await postNativeBridgeMessage('GET_NATIVE_OFFERINGS', { appUserId }, 15000);
   return result;
 };
 

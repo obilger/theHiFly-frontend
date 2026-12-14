@@ -1,7 +1,33 @@
 // craco.config.js
+const fs = require("fs");
 const path = require("path");
-require("dotenv").config({ path: path.resolve(__dirname, ".env.development.local") });
-require("dotenv").config();
+
+const nodeEnv = process.env.NODE_ENV;
+if (nodeEnv === "development" || nodeEnv === "production") {
+  const selectedFile = path.resolve(__dirname, ".env." + nodeEnv);
+  const legacyOverrides = [
+    path.resolve(__dirname, ".env"),
+    path.resolve(__dirname, ".env.local"),
+    path.resolve(__dirname, ".env." + nodeEnv + ".local"),
+  ];
+  if (!fs.existsSync(selectedFile)) {
+    throw new Error("Missing frontend/" + path.basename(selectedFile) + "; copy frontend/.env.example first.");
+  }
+  const activeLegacyOverride = legacyOverrides.find((file) => fs.existsSync(file));
+  if (activeLegacyOverride) {
+    throw new Error(
+      "Unsupported dotenv override " +
+        path.relative(__dirname, activeLegacyOverride) +
+        "; merge it with " +
+        path.basename(selectedFile) +
+        " and remove it only after explicit validation.",
+    );
+  }
+  // Delegate loading and precedence to React Scripts' native dotenv loader.
+  // It loads the selected file without allowing inherited process variables
+  // to be overwritten.
+  require("react-scripts/config/env");
+}
 
 const config = {
   enableHealthCheck: process.env.ENABLE_HEALTH_CHECK === "true",
