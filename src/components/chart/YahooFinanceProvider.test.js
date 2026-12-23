@@ -200,3 +200,37 @@ describe("YahooFinanceProvider real candle updates", () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 });
+
+describe("YahooFinanceProvider maintenance transport", () => {
+  const preview = "synthetic-preview-for-test";
+  const opening = Date.UTC(2026, 11, 14, 15, 30) / 1000;
+  afterEach(() => {
+    localStorage.removeItem("maintenance_bypass_token");
+    jest.restoreAllMocks();
+  });
+
+  test("a maintenance preview receives real bars and forwards the preview to the market API", async () => {
+    localStorage.setItem("maintenance_bypass_token", preview);
+    const fetchSpy = jest.spyOn(global, "fetch").mockImplementation(async (_url, options) => {
+      if (options.headers["X-Bypass-Token"] !== preview) return { ok: false, status: 503 };
+      return {
+        ok: true, headers: { get: () => "application/json" },
+        json: async () => ({ candles: [{ time: opening, open: 100, high: 110, low: 90, close: 101, volume: 420 }] })
+      };
+    });
+    expect(await new YahooFinanceProvider().getBars("TEST", "15")).toHaveLength(1);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.stringContaining("/api/market/candles?symbol=TEST"),
+      expect.objectContaining({ credentials: "include", redirect: "error", cache: "no-store",
+        headers: { "X-Client-App": "thehifly-app", "X-Bypass-Token": preview } })
+    );
+  });
+
+  test("a regular guest cannot obtain bars if maintenance refuses access", async () => {
+    const fetchSpy = jest.spyOn(global, "fetch").mockResolvedValue({ ok: false, status: 503 });
+    expect(await new YahooFinanceProvider().getBars("TEST", "15")).toEqual([]);
+    expect(fetchSpy).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+      headers: { "X-Client-App": "thehifly-app" }
+    }));
+  });
+});

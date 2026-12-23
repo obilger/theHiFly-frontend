@@ -16,12 +16,19 @@ async function handler() {
 test('localized GET and HEAD preserve the document contract and add CSP', async () => {
   const onRequest = await handler();
   for (const [locale, method] of [['fr', 'GET'], ['de', 'HEAD'], ['es', 'GET'], ['it', 'GET']]) {
-    const request = new Request('https://fixture.invalid/privacy/?lang=' + locale, { method });
-    const result = await onRequest({ request, next({ request: asset }) {
-      assert.equal(new URL(asset.url).pathname, '/privacy/locales/' + locale + '.html');
-      assert.equal(asset.method, method);
-      return new Response(method === 'HEAD' ? null : '<p>fixture</p>');
-    }});
+    const request = new Request('https://fixture.invalid/privacy/?lang=' + locale, { method, headers: { cookie: 'fixture=only' } });
+    const result = await onRequest({ request,
+      next() { assert.fail('Localized pages use the internal static ASSETS binding'); },
+      env: { ASSETS: { fetch(asset) {
+        assert.ok(asset instanceof Request, 'Pages ASSETS.fetch takes a Request');
+        assert.equal(new URL(asset.url).pathname, '/privacy/locales/' + locale);
+        assert.equal(new URL(asset.url).search, '');
+        assert.equal(asset.method, method);
+        assert.equal(asset.headers.has('cookie'), false);
+        return new Response(method === 'HEAD' ? null : '<p>fixture</p>',
+          { headers: { 'content-type': 'text/html' } });
+      }}},
+    });
     assert.equal(result.headers.get(header), policy);
     assert.equal(result.headers.get('Content-Type'), 'text/html; charset=utf-8');
     assert.equal(result.headers.get('Content-Language'), locale);
@@ -49,11 +56,12 @@ test('non-HTML, error and unsupported methods are passed through', async () => {
   const onRequest = await handler();
   for (const [suffix, method, status, type] of [
     ['', 'GET', 200, 'application/json'], ['?lang=fr', 'GET', 404, 'text/html'],
+    ['?lang=de', 'GET', 200, 'application/json'], ['?lang=it', 'HEAD', 308, 'text/html'],
     ['', 'GET', 302, 'text/html'], ['?lang=fr', 'POST', 200, 'text/html']
   ]) {
     const request = new Request('https://fixture.invalid/privacy/' + suffix, { method });
-    const upstream = new Response('{}', { status, headers: { 'Content-Type': type } });
-    assert.equal(await onRequest({ request, next: () => upstream }), upstream);
+    const upstream = new Response(method === 'HEAD' ? null : '{}', { status, headers: { 'Content-Type': type } });
+    assert.equal(await onRequest({ request, next: () => upstream, env: { ASSETS: { fetch: () => upstream } } }), upstream);
     assert.equal(upstream.headers.get(header), null);
   }
 });

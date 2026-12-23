@@ -64,7 +64,7 @@ const PAGES_CONFIG = [
   {
     route: 'privacy',
     title: 'theHiFly — Privacy Policy & GDPR Compliance',
-    description: 'Read theHiFly Privacy Policy. Transparent data handling, European GDPR compliance, and permanent data deletion guarantees.',
+    description: 'Read theHiFly Privacy Policy. How theHiFly processes personal data, protects privacy, and respects your rights under the GDPR.',
     canonical: 'https://thehifly.com/privacy/',
     contentHtml: `
       <div class="py-20 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -90,7 +90,7 @@ const PAGES_CONFIG = [
         <div class="mt-6 space-y-4 text-sm text-gray-300">
           <p>By accessing the theHiFly platform, you agree to comply with our Terms of Service.</p>
           <h2 class="text-lg font-bold text-white pt-2">Strict Financial & Legal Disclaimer</h2>
-          <p>theHiFly is an informational financial analysis tool and charting software. None of the charts, PineScript indicators, news feeds, or economic calendar alerts constitute financial, investment, or legal advice.</p>
+          <p>theHiFly is an informational financial analysis tool and charting software. None of the charts, PineScript indicators, news feeds, or economic calendar alerts constitute financial, investment, or legal advice. Market data may be delayed depending on the exchange or data source.</p>
         </div>
       </div>
     `,

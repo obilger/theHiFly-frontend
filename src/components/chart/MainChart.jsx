@@ -1,4 +1,4 @@
-import { BACKEND_URL } from "@/lib/backendUrl";
+import { fetchMarket } from "@/lib/marketFetch";
 import { memo, useEffect, useRef, useState, useCallback, useImperativeHandle, forwardRef } from "react";
 import { VelaWorkspace } from "@luxalgo/vela/workspace";
 import { BinanceProvider } from "@luxalgo/vela/providers/binance";
@@ -725,9 +725,7 @@ export const MainChart = memo(forwardRef(({
     };
     const field = (label, value) => ({ type: "field", label, value: String(value ?? "N/A") });
 
-    fetch(`${BACKEND_URL}/api/market/corporate-events?symbol=${encodeURIComponent(ticker)}`, {
-      headers: { "X-Client-App": "thehifly-app" },
-    })
+    fetchMarket(`/api/market/corporate-events?symbol=${encodeURIComponent(ticker)}`)
       .then((response) => {
         if (!response.ok) throw new Error(`Corporate events request failed (${response.status})`);
         return response.json();

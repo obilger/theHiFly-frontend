@@ -7,6 +7,9 @@ import PrivacyPage from "./PrivacyPage";
 import SupportPage from "./SupportPage";
 import TermsPage from "./TermsPage";
 import { LanguageProvider } from "@/i18n/LanguageContext";
+import { translations } from "@/i18n/translations";
+
+jest.mock("@/components/public/SecureEmailContact", () => () => null);
 
 jest.mock("react-router-dom", () => ({
   Link: ({ to, children, ...props }) => <a href={to} {...props}>{children}</a>,
@@ -30,6 +33,7 @@ describe("Legal & Privacy & Support Pages", () => {
   let root;
 
   beforeEach(() => {
+    localStorage.removeItem("app-language");
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -40,6 +44,7 @@ describe("Legal & Privacy & Support Pages", () => {
       root.unmount();
     });
     container.remove();
+    localStorage.removeItem("app-language");
   });
 
   test("renders LegalPage with editor and host info", async () => {
@@ -79,6 +84,18 @@ describe("Legal & Privacy & Support Pages", () => {
     expect(link.getAttribute("href")).toBe("https://www.apple.com/legal/internet-services/itunes/dev/stdeula/");
     expect(link.textContent.trim()).toBe("Apple’s Standard End User License Agreement (EULA)");
     expect(link.rel).toBe("noopener noreferrer");
+  });
+
+  test.each(["en", "fr", "de", "es", "it"])("renders current privacy and terms statements in %s", async (lang) => {
+    localStorage.setItem("app-language", lang);
+    const landing = translations[lang].landing;
+    await act(async () => {
+      root.render(<LanguageProvider><PrivacyPage /><TermsPage /></LanguageProvider>);
+    });
+    expect(document.documentElement.lang).toBe(lang);
+    for (const key of ["privacySec1AccountDesc", "privacySec2Desc", "privacyRetentionDesc", "privacyRightsDesc", "termsSec1Notice2"]) {
+      expect(container.textContent).toContain(landing[key]);
+    }
   });
 
   test("renders SupportPage with GDPR information notice under the form", async () => {

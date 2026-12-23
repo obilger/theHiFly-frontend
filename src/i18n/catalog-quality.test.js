@@ -55,3 +55,22 @@ test("catalog checker detects missing, extra, empty and mismatched parameters", 
     "fr:extra:extra", "fr:invalid:empty", "fr:missing:label", "fr:params:title",
   ]);
 });
+
+test.each([
+  ["en", "email address", "technical partners", "do not sell", "may be delayed"],
+  ["fr", "adresse e-mail", "partenaires techniques", "ne vendons", "peuvent être différées"],
+  ["de", "E-Mail-Adresse", "technische Partner", "verkaufen oder vermieten keine", "verzögert sein"],
+  ["es", "correo electrónico", "socios técnicos", "No vendemos", "pueden estar diferidos"],
+  ["it", "indirizzo e-mail", "partner tecnici", "Non vendiamo", "possono essere differiti"],
+])("privacy and terms disclose account email and technical partners in %s", (lang, email, partners, noSale, delayed) => {
+  const page = translations[lang].landing;
+  expect(page.privacySec1AccountDesc).toContain(email);
+  expect(page.privacySec2Desc).toContain(partners);
+  expect(page.privacySec2Desc).toContain(noSale);
+  for (const provider of ["Cloudflare", "IONOS", "MongoDB Atlas", "Google", "Resend", "RevenueCat", "Stripe", "Apple"]) {
+    expect(page.privacySec2Desc).toContain(provider);
+  }
+  expect(page.privacyRetentionDesc).not.toMatch(/\d/);
+  expect(page.privacyRightsDesc).toContain("cnil.fr");
+  expect(page.termsSec1Notice2).toContain(delayed);
+});

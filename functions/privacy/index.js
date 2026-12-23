@@ -23,9 +23,12 @@ export async function onRequest(context) {
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   }
 
-  const assetUrl = new URL('/privacy/locales/' + lang + '.html', url);
-  const response = await context.next({ request: new Request(assetUrl.toString(), request) });
-  if (!response.ok) return response;
+  // Pages serves HTML at extensionless routes and redirects ".html" paths.
+  // Fetch the public static document directly; do not forward cookies or
+  // invoke the Functions routing chain again.
+  const assetUrl = new URL('/privacy/locales/' + lang, url);
+  const response = await context.env.ASSETS.fetch(new Request(assetUrl.toString(), { method: request.method }));
+  if (!response.ok || !/^text\/html(?:\s*;|$)/i.test(response.headers.get('Content-Type') || '')) return response;
   const headers = new Headers(response.headers);
   headers.set('Content-Type', 'text/html; charset=utf-8');
   headers.set('Content-Language', lang);

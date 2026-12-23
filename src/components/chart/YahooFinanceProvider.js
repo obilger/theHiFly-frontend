@@ -1,4 +1,4 @@
-import { BACKEND_URL } from "@/lib/backendUrl";
+import { fetchMarket } from "@/lib/marketFetch";
 
 const CANDLES_TIMEOUT_MS = 20_000;
 const MINUTE_MS = 60_000;
@@ -131,9 +131,8 @@ export class YahooFinanceProvider {
     if (!key) return null;
     if (this.symbolInfoRequests.has(key)) return this.symbolInfoRequests.get(key);
 
-    const request = fetch(
-      `${BACKEND_URL}/api/market/symbol-info?symbol=${encodeURIComponent(ticker)}`,
-      { headers: { "X-Client-App": "thehifly-app" } }
+    const request = fetchMarket(
+      `/api/market/symbol-info?symbol=${encodeURIComponent(ticker)}`
     ).then((response) => {
       if (!response.ok) throw new Error(`Symbol info request failed (${response.status})`);
       return response.json();
@@ -164,12 +163,11 @@ export class YahooFinanceProvider {
   async getBars(ticker, timeframe, range = {}) {
     const cleanTicker = ticker.replace(/^yahoo:/i, "");
     const interval = this.mapTimeframe(timeframe);
-    const url = `${BACKEND_URL}/api/market/candles?symbol=${encodeURIComponent(cleanTicker)}&interval=${interval}`;
+    const url = `/api/market/candles?symbol=${encodeURIComponent(cleanTicker)}&interval=${interval}`;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), CANDLES_TIMEOUT_MS);
     try {
-      const response = await fetch(url, {
-        headers: { "X-Client-App": "thehifly-app" },
+      const response = await fetchMarket(url, {
         cache: "no-store",
         signal: controller.signal,
       });
@@ -255,9 +253,8 @@ export class YahooFinanceProvider {
     const cleanTicker = ticker.replace(/^yahoo:/i, "");
     try {
       // Continuous instruments (notably crypto) intentionally have no calendar.
-      const infoResponse = await fetch(
-        `${BACKEND_URL}/api/market/symbol-info?symbol=${encodeURIComponent(cleanTicker)}`,
-        { headers: { "X-Client-App": "thehifly-app" } }
+      const infoResponse = await fetchMarket(
+        `/api/market/symbol-info?symbol=${encodeURIComponent(cleanTicker)}`
       );
       if (infoResponse.ok) {
         const info = await infoResponse.json();
@@ -272,9 +269,7 @@ export class YahooFinanceProvider {
         to: String(Math.floor(to / 1000)),
         session: range?.session || "regular",
       });
-      const response = await fetch(`${BACKEND_URL}/api/market/calendar?${params}`, {
-        headers: { "X-Client-App": "thehifly-app" },
-      });
+      const response = await fetchMarket(`/api/market/calendar?${params}`);
       if (!response.ok) throw new Error(`Market calendar request failed (${response.status})`);
       const data = await response.json();
       if (data.supported === false || data.continuous) return undefined;
