@@ -8,6 +8,7 @@ import { PineEngine } from "@luxalgo/vela-pinets";
 import { YahooFinanceProvider } from "./YahooFinanceProvider";
 import { displaySymbol, fmtPrice } from "@/lib/format";
 import "./PineScriptIndicatorPicker";
+import { addPineScriptIfMissing } from "./pineWorkspaceScripts";
 
 // Reapply the selected theme after the workspace becomes visible (mobile starts with
 // the chart mounted behind the Watchlist tab). Keep pane separators subdued in dark mode.
@@ -105,13 +106,18 @@ export const formatVelaSymbol = (sym) => {
   return trimmed.includes(":") ? trimmed : `yahoo:${trimmed}`;
 };
 
-export const normalizeVelaState = (rawState, currentSymbol) => {
+export const normalizeVelaState = (rawState, currentSymbol, { preserveSelectedSymbolOnRestore = false } = {}) => {
   if (!rawState || typeof rawState !== "object") return rawState;
   const targetSymbol = formatVelaSymbol(currentSymbol);
   const cloned = { ...rawState };
   if (Array.isArray(cloned.charts)) {
-    cloned.charts = cloned.charts.map((c) => {
+    cloned.charts = cloned.charts.map((c, index) => {
       if (!c || typeof c !== "object") return c;
+      if (index === 0 && preserveSelectedSymbolOnRestore) {
+        // The native workspace has a single visible chart. Do not start a
+        // market load for the saved ticker and try to override it afterward.
+        return { ...c, symbol: targetSymbol, provider: targetSymbol.split(":", 1)[0] };
+      }
       const existingSymbol = typeof c.symbol === "string" ? c.symbol.trim() : "";
       return {
         ...c,
@@ -158,6 +164,7 @@ export const MainChart = memo(forwardRef(({
   activePineScript,
   pineScripts = [],
   pineRunRequest = null,
+  desktopWeb = false,
   onSaveWorkspace,
   currentWorkspaceName = "Default",
   onOpenWorkspaceMenu,
@@ -178,6 +185,7 @@ export const MainChart = memo(forwardRef(({
   onPineScriptRemoved,
   canUsePineScript = true,
   isMobile = false,
+  preserveSelectedSymbolOnRestore = false,
   knownSymbols = [],
 }, ref) => {
   const containerRef = useRef(null);
@@ -411,6 +419,9 @@ export const MainChart = memo(forwardRef(({
           right: ["actions", "panels", "screenshot"],
         },
         bottombar: true,
+        // Yahoo candle requests do not support extended-hours data (SR #514).
+        // Keep the entire Trading session group out of every cell's Settings.
+        settings: { hidden: ["trading-session"] },
         symbol: initialSymbol,
         timeframe: interval === "1D" ? "D" : interval === "1W" ? "W" : "60",
         live: true,
@@ -494,11 +505,11 @@ export const MainChart = memo(forwardRef(({
 
       if (velaState) {
         try {
-          const safeState = normalizeVelaState(velaState, symbolRef.current);
+          const safeState = normalizeVelaState(velaState, symbolRef.current || symbol, { preserveSelectedSymbolOnRestore });
           workspace.applyState(safeState);
-          // A saved Vela workspace also contains its market symbol. In the mobile
-          // app, workspace switching must preserve the symbol selected in the chart.
-          if (isMobile) {
+          // Keep the existing responsive-web behavior; the native app already
+          // supplied the right market to applyState before it starts loading.
+          if (isMobile && !preserveSelectedSymbolOnRestore) {
             const cell = workspace.cells?.()[0];
             cell?.setSymbol?.(formatVelaSymbol(symbolRef.current || symbol));
           }
@@ -642,11 +653,9 @@ export const MainChart = memo(forwardRef(({
     if (!workspaceRef.current || !velaState) return;
     try {
       const workspace = workspaceRef.current;
-      const safeState = normalizeVelaState(velaState, symbolRef.current || symbol);
+      const safeState = normalizeVelaState(velaState, symbolRef.current || symbol, { preserveSelectedSymbolOnRestore });
       workspace.applyState(safeState);
-      // Restore indicators/layout from the workspace without letting its saved
-      // market symbol replace the symbol currently selected in the mobile chart.
-      if (isMobile) {
+      if (isMobile && !preserveSelectedSymbolOnRestore) {
         const cell = workspace.cells?.()[0];
         cell?.setSymbol?.(formatVelaSymbol(symbolRef.current || symbol));
       }
@@ -835,9 +844,10 @@ export const MainChart = memo(forwardRef(({
       pineScripts.forEach((script, index) => {
         if (!script?.code) return;
         const id = script.id || `pine-restored-${index}-${script.code}`;
-        if (restoredPineScriptIdsRef.current.has(id)) return;
+        if (!desktopWeb && restoredPineScriptIdsRef.current.has(id)) return;
         try {
-          chart.addIndicator(script.code);
+          if (desktopWeb) addPineScriptIfMissing(chart, script.code);
+          else chart.addIndicator(script.code);
           restoredPineScriptIdsRef.current.add(id);
         } catch (e) {
           console.warn("Error restoring saved PineScript:", e);
@@ -846,7 +856,7 @@ export const MainChart = memo(forwardRef(({
     }, 700);
 
     return () => clearTimeout(timer);
-  }, [workspaceLoaded, user, pineScripts]);
+  }, [workspaceLoaded, user, pineScripts, desktopWeb, canUsePineScript]);
 
   // Scripts selected from the Indicators picker are added through Vela's shell API.
   useEffect(() => {
@@ -871,14 +881,16 @@ export const MainChart = memo(forwardRef(({
 
     lastPineRunIdRef.current = pineRunRequest.id;
     try {
-      chart.addIndicator(pineRunRequest.code);
+      if (desktopWeb) {
+        if (!addPineScriptIfMissing(chart, pineRunRequest.code)) return;
+      } else chart.addIndicator(pineRunRequest.code);
       setIsDirty(true);
       setTimeout(() => triggerCheckDirty(), 100);
       setTimeout(() => triggerCheckDirty(), 500);
     } catch (e) {
       console.warn("Error running PineScript indicator on Vela chart:", e);
     }
-  }, [pineRunRequest, triggerCheckDirty]);
+  }, [pineRunRequest, triggerCheckDirty, desktopWeb, canUsePineScript]);
 
   // Dynamically update Save button active/disabled state and green dot indicator in Vela topbar DOM
   useEffect(() => {
@@ -973,7 +985,7 @@ export const MainChart = memo(forwardRef(({
 
   return (
     <div className="relative w-full h-full min-h-[300px] flex-1 bg-background" data-testid="main-chart-container">
-      <div ref={containerRef} className="w-full h-full" style={{ minHeight: "100%" }} />
+      <div ref={containerRef} className="thehifly-vela-workspace w-full h-full" style={{ minHeight: "100%" }} />
     </div>
   );
 }));

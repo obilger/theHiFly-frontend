@@ -1,12 +1,17 @@
+import { isNativeMobileApp } from "@/lib/nativeBridge";
+import "./nativeMobileDesign.css";
 import { BACKEND_URL } from "@/lib/backendUrl";
-import { useEffect, useMemo, useState, useCallback, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, useCallback, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import axios from "axios";
 import { useAuth } from "@/hooks/useAuth";
 import { AuthDialog } from "@/components/auth/AuthDialog";
 import { toast } from "sonner";
 import { MainChart } from "@/components/chart/MainChart";
+import { setPineLibraryOwner } from "@/components/chart/pineLibraryOwner";
 import { PineEditorPanel } from "@/components/chart/PineEditorPanel";
+import { WebWorkspaceMenu } from "@/components/chart/WebWorkspaceMenu";
+import { WebWorkspaceNameDialog } from "@/components/chart/WebWorkspaceNameDialog";
 import { WorkspaceMenuPopover } from "@/components/chart/WorkspaceMenuPopover";
 import { NewWorkspaceDialog } from "@/components/chart/NewWorkspaceDialog";
 import { DeleteWorkspaceDialog } from "@/components/chart/DeleteWorkspaceDialog";
@@ -28,6 +33,8 @@ import { useQuotes } from "@/hooks/useQuotes";
 import { useWatchlist } from "@/hooks/useWatchlist";
 import { usePersistedState } from "@/hooks/usePersistedState";
 import { useMobileLayout } from "@/hooks/useMobileLayout";
+import { resolveChartAccess } from "@/lib/chartAccess";
+import { checkoutMessage, clearPendingCheckout, verifiedSubscription } from "@/hooks/subscriptionVerification";
 import { useSubscription } from "@/hooks/useSubscription";
 import PaywallModal from "@/components/subscription/PaywallModal";
 import { MobileTopBar } from "@/components/layout/MobileTopBar";
@@ -38,7 +45,9 @@ import { DEFAULT_PARAMS, mergeParams } from "@/lib/indicatorParams";
 import { displaySymbol } from "@/lib/format";
 import { useTranslation } from "@/i18n/LanguageContext";
 import { TEMPLATES } from "@/components/chart/PineEditorPanel";
+import { useWorkspaceOwner } from "@/hooks/useWorkspaceOwner";
 import { Menu } from "lucide-react";
+import { appendPineWorkspaceScript, samePineSource } from "@/components/chart/pineWorkspaceScripts";
 
 export const DEFAULT_INDICATORS = {
   ribbon: true,
@@ -86,9 +95,43 @@ export const DEFAULT_VELA_STATE = {
   ],
 };
 
+const WORKSPACE_DEFAULTS = {
+  symbol: "BTC-USD",
+  interval: "1h",
+  indicators: DEFAULT_INDICATORS,
+  storedParams: DEFAULT_PARAMS,
+  activePineScript: TEMPLATES.emaRibbon,
+  pineScripts: DEFAULT_PINESCRIPTS,
+  pineRunRequest: null,
+  workspaceMenuAnchor: null,
+  workspaceMenuOpen: false,
+  newWorkspaceDialogOpen: false,
+  saveAsDialogOpen: false,
+  deleteWorkspaceTarget: null,
+  settingsId: null,
+  velaState: DEFAULT_VELA_STATE,
+  workspaceLoadedUserId: null,
+  activeWorkspaceId: "default",
+  workspaces: [{
+    id: "default", name: "Default", interval: "1h", indicators: DEFAULT_INDICATORS,
+    indicator_params: DEFAULT_PARAMS, active_pinescript: TEMPLATES.emaRibbon,
+    pinescripts: DEFAULT_PINESCRIPTS, vela_state: DEFAULT_VELA_STATE,
+  }],
+};
+
 export default function ChartPage() {
+  const { user: accountUser, config } = useAuth();
+  const subscription = useSubscription();
+  const { user, key } = resolveChartAccess(accountUser, subscription.confirmedAccess);
+  return <ScopedChartPage key={key} user={user} accountUser={accountUser} config={config} subscription={subscription} />;
+}
+
+function ScopedChartPage({ user, accountUser, config, subscription }) {
   const { t } = useTranslation();
   const { isMobile, isMobileLandscape, isMobilePortrait } = useMobileLayout();
+  const nativeMobile = isNativeMobileApp();
+  const webWorkspaces = !nativeMobile;
+  const desktopWeb = !isMobile && webWorkspaces;
   const [mobileTab, setMobileTab] = useState("watchlist");
   const [mobileChartNavExpanded, setMobileChartNavExpanded] = useState(false);
   const mobileBottomNavRef = useRef(null);
@@ -108,40 +151,26 @@ export default function ChartPage() {
   // Workspace data is account-owned and must come only from the authenticated backend.
   // Do not persist these values in browser-wide localStorage: that would leak state
   // between accounts sharing the same browser.
-  const [symbol, setSymbol] = useState("BTC-USD");
-  const [interval, setInterval] = useState("1h");
-  const [indicators, setIndicators] = useState(DEFAULT_INDICATORS);
-  const [storedParams, setStoredParams] = useState(DEFAULT_PARAMS);
+  const { values, setters, isWorkspaceOwner } = useWorkspaceOwner(user?.user_id, WORKSPACE_DEFAULTS);
+  const { symbol, interval, indicators, storedParams, activePineScript, pineScripts, pineRunRequest, settingsId, velaState, workspaceLoadedUserId, activeWorkspaceId, workspaceMenuAnchor, workspaceMenuOpen, newWorkspaceDialogOpen, saveAsDialogOpen, deleteWorkspaceTarget, workspaces } = values;
+  const { symbol: setSymbol, interval: setInterval, indicators: setIndicators, storedParams: setStoredParams, activePineScript: setActivePineScript, pineScripts: setPineScripts, pineRunRequest: setPineRunRequest, settingsId: setSettingsId, velaState: setVelaState, workspaceLoadedUserId: setWorkspaceLoadedUserId, activeWorkspaceId: setActiveWorkspaceId, workspaceMenuAnchor: setWorkspaceMenuAnchor, workspaceMenuOpen: setWorkspaceMenuOpen, newWorkspaceDialogOpen: setNewWorkspaceDialogOpen, saveAsDialogOpen: setSaveAsDialogOpen, deleteWorkspaceTarget: setDeleteWorkspaceTarget, workspaces: setWorkspaces } = setters;
   const params = useMemo(() => mergeParams(storedParams), [storedParams]);
-  const [activePineScript, setActivePineScript] = useState(TEMPLATES.emaRibbon);
-  const [pineScripts, setPineScripts] = useState(DEFAULT_PINESCRIPTS);
-  const [pineRunRequest, setPineRunRequest] = useState(null);
   const pineRunRequestCounterRef = useRef(0);
   const [pineEditorOpen, setPineEditorOpen] = usePersistedState("pine-editor-open", false);
-  const [settingsId, setSettingsId] = useState(null);
-  const [velaState, setVelaState] = useState(DEFAULT_VELA_STATE);
-  const [workspaceLoadedUserId, setWorkspaceLoadedUserId] = useState(null);
-  const workspaceLoadUserRef = useRef(null);
-
-  // Named workspaces state
-  const [workspaces, setWorkspaces] = useState([
-    {
-      id: "default",
-      name: "Default",
-      interval: "1h",
-      indicators: DEFAULT_INDICATORS,
-      indicator_params: DEFAULT_PARAMS,
-      active_pinescript: TEMPLATES.emaRibbon,
-      pinescripts: DEFAULT_PINESCRIPTS,
-      vela_state: DEFAULT_VELA_STATE,
-    },
-  ]);
-  const [activeWorkspaceId, setActiveWorkspaceId] = useState("default");
-  const [workspaceMenuAnchor, setWorkspaceMenuAnchor] = useState(null);
-  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
-  const [newWorkspaceDialogOpen, setNewWorkspaceDialogOpen] = useState(false);
-  const [saveAsDialogOpen, setSaveAsDialogOpen] = useState(false);
-  const [deleteWorkspaceTarget, setDeleteWorkspaceTarget] = useState(null);
+  const closeWorkspaceMenu = useCallback(() => setWorkspaceMenuOpen(false), [setWorkspaceMenuOpen]);
+  const restoreWorkspaceFocus = useCallback(() => {
+    const focusTrigger = (remaining) => {
+      const current = workspaceMenuAnchor?.isConnected ? workspaceMenuAnchor
+        : [...document.querySelectorAll("[data-testid='mobile-workspace-menu-trigger'], button[data-widget-id='vela-workspace-menu-trigger'], .vela-workspace-menu-btn")]
+          .find((element) => element.getClientRects().length > 0);
+      if (current) current.focus({ preventScroll: true });
+      // The chart can recreate its toolbar when the selected workspace changes.
+      else if (remaining > 0 && document.activeElement === document.body) {
+        requestAnimationFrame(() => focusTrigger(remaining - 1));
+      }
+    };
+    requestAnimationFrame(() => focusTrigger(8));
+  }, [workspaceMenuAnchor]);
 
   const [alertOpen, setAlertOpen] = useState(false);
   const [alertInitialPrice, setAlertInitialPrice] = useState(null);
@@ -163,8 +192,10 @@ export default function ChartPage() {
   const [listDialog, setListDialog] = useState(null);
   const [rail, setRail] = useState("watchlist");
   const [searchOpen, setSearchOpen] = useState(false);
+  const [searchFromChart, setSearchFromChart] = useState(false);
 
   const [bottomHeight, setBottomHeight] = usePersistedState("right-sidebar-bottom-height", 280);
+  const [newsDetailsExpanded, setNewsDetailsExpanded] = useState(false);
   const [sidebarWidth, setSidebarWidth] = usePersistedState("right-sidebar-width", 340);
   const isDraggingVerticalRef = useRef(false);
   const isDraggingHorizontalRef = useRef(false);
@@ -225,7 +256,26 @@ export default function ChartPage() {
     window.addEventListener("mouseup", handleMouseUp);
   }, [sidebarWidth, setSidebarWidth]);
 
-  const { user, config } = useAuth();
+  const handleResizeKey = (event, value, setValue, min, decreaseKey, increaseKey) => {
+    const next = {
+      [decreaseKey]: value - 16,
+      [increaseKey]: value + 16,
+      Home: min,
+      End: 600,
+    }[event.key];
+    if (typeof next !== "number") return;
+    event.preventDefault();
+    setValue(Math.max(min, Math.min(600, next)));
+  };
+
+  const inDesktopNews = desktopWeb && rail === "news";
+  const bottomVisible = !inDesktopNews || newsDetailsExpanded;
+
+  const pineLibraryUserId = user?.user_id;
+  useLayoutEffect(() => {
+    setPineLibraryOwner(pineLibraryUserId);
+    return () => setPineLibraryOwner(null);
+  }, [pineLibraryUserId]);
   // On desktop, PineScript is always allowed. On mobile, allowed if MOBILE_PINESCRIPT_ENABLED is true or user is explicitly authorized.
   const canUseMobilePine = !isMobile || Boolean(config?.mobile_pinescript_enabled || user?.allow_mobile_pinescript);
 
@@ -236,15 +286,20 @@ export default function ChartPage() {
   }, [canUseMobilePine]);
   // A workspace is ready only when the response belongs to the currently authenticated user.
   const workspaceLoaded = Boolean(user?.user_id && workspaceLoadedUserId === user.user_id);
-  const { subStatus, offerings, showPaywall, fetchStatus, syncRevenueCat, cancelSubscription, reactivateSubscription } = useSubscription();
+  const { subStatus, offerings, showPaywall, fetchStatus, syncRevenueCat } = subscription;
   const [paywallManualOpen, setPaywallManualOpen] = useState(false);
+  const [dismissedAutoPaywall, setDismissedAutoPaywall] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [authMessage, setAuthMessage] = useState("");
 
   const requireAuth = useCallback((message) => {
+    if (accountUser && !user) {
+      setPaywallManualOpen(true);
+      return;
+    }
     setAuthMessage(message || t("prompts.pleaseSignIn"));
     setAuthOpen(true);
-  }, [t]);
+  }, [accountUser, user, t]);
   const [searchParams, setSearchParams] = useSearchParams();
   useEffect(() => {
     const v = searchParams.get("verified");
@@ -256,19 +311,17 @@ export default function ChartPage() {
       setSearchParams({}, { replace: true });
     }
 
-    const accountId = user?.user_id;
-    const checkoutStores = accountId ? [sessionStorage, localStorage].filter(
-      (storage) => storage.getItem("pending_stripe_checkout") === accountId
-    ) : [];
-    if (checkoutStores.length > 0) {
-      checkoutStores.forEach((storage) => storage.removeItem("pending_stripe_checkout"));
+    const accountId = accountUser?.user_id;
+    if (accountId && clearPendingCheckout(accountId)) {
       syncRevenueCat().then((res) => {
-        if (res && res.has_access) {
-          toast.success(t("subscription.subscriptionActivated"));
+        if (verifiedSubscription(res)) {
+          toast.success(t("subscription.alreadyActive"));
+        } else if (res) {
+          toast.info(t("subscription." + checkoutMessage(res)));
         }
       });
     }
-  }, [searchParams, setSearchParams, syncRevenueCat, t, user?.user_id]);
+  }, [searchParams, setSearchParams, syncRevenueCat, t, accountUser?.user_id]);
 
   // Toast trigger on subscription activation transition
   const prevSubStatusRef = useRef(subStatus?.status);
@@ -280,52 +333,17 @@ export default function ChartPage() {
   }, [subStatus?.status, t]);
 
   const watchlist = useWatchlist(user, requireAuth);
+  const refreshWatchlist = watchlist.refresh;
+  const refreshMobileWatchlist = useCallback(async () => {
+    if (await refreshWatchlist() === false) toast.error(t("watchlist.refreshFailed"));
+  }, [refreshWatchlist, t]);
 
-  // Load each authenticated user's workspace once. Workspace state is server-owned;
-  // a missing workspace means a clean default state, never browser-local leftovers.
-  // The ref also prevents React StrictMode from issuing duplicate GET requests.
+  // Hydrate only the current workspace session. Previous rows, drawings and draft
+  // are already hidden by the owner-scoped snapshot even before this effect runs.
   useEffect(() => {
     const userId = user?.user_id;
-    const resetWorkspaceState = () => {
-      setSymbol("BTC-USD");
-      setInterval("1h");
-      setIndicators(DEFAULT_INDICATORS);
-      setStoredParams(DEFAULT_PARAMS);
-      setActivePineScript(TEMPLATES.emaRibbon);
-      setPineScripts(DEFAULT_PINESCRIPTS);
-      setVelaState(DEFAULT_VELA_STATE);
-    };
-
-    if (!userId) {
-      workspaceLoadUserRef.current = null;
-      setWorkspaceLoadedUserId(null);
-      // A logout or account switch must discard the previous account's named
-      // workspaces as well as its active chart state. Guests always get one
-      // clean, in-memory Default workspace and never inherit account data.
-      setWorkspaces([{
-        id: "default",
-        name: "Default",
-        interval: "1h",
-        indicators: DEFAULT_INDICATORS,
-        indicator_params: DEFAULT_PARAMS,
-        active_pinescript: TEMPLATES.emaRibbon,
-        pinescripts: DEFAULT_PINESCRIPTS,
-        vela_state: DEFAULT_VELA_STATE,
-      }]);
-      setActiveWorkspaceId("default");
-      setWorkspaceMenuOpen(false);
-      setNewWorkspaceDialogOpen(false);
-      setSaveAsDialogOpen(false);
-      setDeleteWorkspaceTarget(null);
-      resetWorkspaceState();
-      return;
-    }
-    if (workspaceLoadUserRef.current === userId) return;
-
-    workspaceLoadUserRef.current = userId;
-    setWorkspaceLoadedUserId(null);
-    resetWorkspaceState();
-
+    if (!userId) return;
+    const controller = new AbortController();
     // Remove legacy browser-wide workspace keys. They are intentionally no longer read.
     try {
       [
@@ -339,10 +357,10 @@ export default function ChartPage() {
     } catch (_) {}
 
     axios
-      .get(`${BACKEND_URL}/api/user/workspaces`)
+      .get(`${BACKEND_URL}/api/user/workspaces`, { signal: controller.signal })
       .then((res) => {
         // Ignore a response belonging to an account that has since logged out or changed.
-        if (workspaceLoadUserRef.current !== userId) return;
+        if (controller.signal.aborted || !isWorkspaceOwner()) return;
         const list = res.data?.workspaces;
         const activeId = res.data?.active_workspace_id;
         if (Array.isArray(list) && list.length > 0) {
@@ -361,13 +379,12 @@ export default function ChartPage() {
           setVelaState(activeWs.vela_state || null);
         }
       })
-      .catch(() => {
-        if (workspaceLoadUserRef.current === userId) resetWorkspaceState();
-      })
+      .catch(() => {})
       .finally(() => {
-        if (workspaceLoadUserRef.current === userId) setWorkspaceLoadedUserId(userId);
+        if (!controller.signal.aborted && isWorkspaceOwner()) setWorkspaceLoadedUserId(userId);
       });
-  }, [user?.user_id]);
+    return () => controller.abort();
+  }, [user?.user_id, isWorkspaceOwner, setters]);
   const [alertSymbols, setAlertSymbols] = useState([]);
   const quoteSymbols = useMemo(
     () => Array.from(new Set([symbol, ...watchlist.allSymbols, ...alertSymbols])),
@@ -389,7 +406,7 @@ export default function ChartPage() {
     cursorPriceRef.current = price;
   }, []);
   const chartKnownSymbols = useMemo(() => [symbol], [symbol]);
-  const { alerts, create: createAlert, update: updateAlert, remove: removeAlert, reset: resetAlert, triggeredCount } = useAlerts(quotes, user?.user_id);
+  const { alerts, create: createAlert, update: updateAlert, remove: removeAlert, reset: resetAlert, triggeredCount } = useAlerts(quotes, user?.user_id, accountUser === null || Boolean(user));
 
   const handleCreateAlert = async (payload) => {
     const res = await createAlert(payload);
@@ -469,12 +486,12 @@ export default function ChartPage() {
     };
     window.addEventListener("tradingcharts:pinescript-added", handlePineScriptAdded);
     return () => window.removeEventListener("tradingcharts:pinescript-added", handlePineScriptAdded);
-  }, []);
+  }, [setActivePineScript, setPineScripts]);
 
   const handlePineScriptRemoved = useCallback((removed) => {
     if (!removed?.code) return;
     setPineScripts((prev) => (Array.isArray(prev) ? prev.filter((item) => item.code !== removed.code) : []));
-  }, []);
+  }, [setPineScripts]);
 
   const handleToggleIndicator = (id) => {
     if (!user) {
@@ -489,6 +506,7 @@ export default function ChartPage() {
   }, [workspaces, activeWorkspaceId]);
 
   const handleSaveWorkspace = useCallback(async (currentVelaState) => {
+    if (!isWorkspaceOwner()) return false;
     if (!user) {
       toast.error(t("prompts.pleaseSignInSaveWorkspace"));
       requireAuth(t("prompts.pleaseSignInSaveWorkspace"));
@@ -505,6 +523,7 @@ export default function ChartPage() {
         pinescripts: pineScripts,
         vela_state: stateToSave,
       });
+      if (!isWorkspaceOwner()) return false;
       if (res.data?.workspace) {
         setWorkspaces((prev) =>
           prev.map((w) => (w.id === activeWorkspaceId ? res.data.workspace : w))
@@ -520,13 +539,24 @@ export default function ChartPage() {
       toast.success(t("workspaces.workspaceSaved"));
       return true;
     } catch (_) {
+      if (!isWorkspaceOwner()) return false;
       toast.error(t("chart.workspaceSaveError"));
       return false;
     }
-  }, [user, t, requireAuth, velaState, activeWorkspaceId, currentWorkspace, interval, indicators, storedParams, activePineScript, pineScripts]);
+  }, [isWorkspaceOwner, setVelaState, setWorkspaces, user, t, requireAuth, velaState, activeWorkspaceId, currentWorkspace, interval, indicators, storedParams, activePineScript, pineScripts]);
 
   const handleSelectWorkspace = async (ws) => {
-    if (!ws || ws.id === activeWorkspaceId) return;
+    if (!isWorkspaceOwner()) return false;
+    if (!ws || ws.id === activeWorkspaceId) return false;
+    if (webWorkspaces && user) {
+      try {
+        await axios.put(`${BACKEND_URL}/api/user/workspaces/${ws.id}/activate`);
+      } catch {
+        return false;
+      }
+      if (!isWorkspaceOwner()) return false;
+    }
+
     setActiveWorkspaceId(ws.id);
     if (ws.interval) setInterval(ws.interval);
     setIndicators(ws.indicators || DEFAULT_INDICATORS);
@@ -535,20 +565,23 @@ export default function ChartPage() {
     setPineScripts(Array.isArray(ws.pinescripts) ? ws.pinescripts : []);
     setVelaState(ws.vela_state || null);
 
-    if (user) {
+    // Keep the historical optimistic behavior in the native WebView.
+    if (!webWorkspaces && user) {
       try {
         await axios.put(`${BACKEND_URL}/api/user/workspaces/${ws.id}/activate`);
       } catch (e) {
         console.warn("Failed to activate workspace on server:", e);
       }
     }
+    if (!isWorkspaceOwner()) return false;
     toast.success(t("workspaces.workspaceLoaded", { name: ws.name }));
+    return true;
   };
 
   const handleOpenWorkspaceMenu = useCallback((triggerBtn) => {
     setWorkspaceMenuAnchor(triggerBtn || null);
     setWorkspaceMenuOpen((prev) => !prev);
-  }, []);
+  }, [setWorkspaceMenuAnchor, setWorkspaceMenuOpen]);
 
   const handleRequestNewWorkspace = () => {
     if (!user) {
@@ -567,9 +600,10 @@ export default function ChartPage() {
   };
 
   const handleSaveAsWorkspace = async (name) => {
+    if (!isWorkspaceOwner()) return false;
     if (!user) {
       requireAuth(t("prompts.pleaseSignInSaveWorkspace"));
-      return;
+      return false;
     }
     try {
       const res = await axios.post(`${BACKEND_URL}/api/user/workspaces`, {
@@ -583,19 +617,24 @@ export default function ChartPage() {
       });
 
       const newWs = res.data?.workspace;
+      if (!isWorkspaceOwner() || !newWs?.id) return false;
       const newActiveId = res.data?.active_workspace_id || newWs.id;
       setWorkspaces((prev) => [...prev, newWs]);
       setActiveWorkspaceId(newActiveId);
       toast.success(t("workspaces.workspaceCreated", { name }));
+      return true;
     } catch (_) {
-      toast.error(t("chart.workspaceSaveError"));
+      if (!isWorkspaceOwner()) return false;
+      if (!webWorkspaces) toast.error(t("chart.workspaceSaveError"));
+      return false;
     }
   };
 
   const handleCreateWorkspace = async (name) => {
+    if (!isWorkspaceOwner()) return false;
     if (!user) {
       requireAuth(t("prompts.pleaseSignInSaveWorkspace"));
-      return;
+      return false;
     }
     try {
       // Empty indicators / price-only layout
@@ -618,6 +657,7 @@ export default function ChartPage() {
       });
 
       const newWs = res.data?.workspace;
+      if (!isWorkspaceOwner() || !newWs?.id) return false;
       const newActiveId = res.data?.active_workspace_id || newWs.id;
       setWorkspaces((prev) => [...prev, newWs]);
       setActiveWorkspaceId(newActiveId);
@@ -628,12 +668,16 @@ export default function ChartPage() {
       setPineScripts([]);
       setVelaState(null);
       toast.success(t("workspaces.workspaceCreated", { name }));
+      return true;
     } catch (_) {
-      toast.error(t("chart.workspaceCreateError"));
+      if (!isWorkspaceOwner()) return false;
+      if (!webWorkspaces) toast.error(t("chart.workspaceCreateError"));
+      return false;
     }
   };
 
   const handleRenameWorkspace = async (workspaceId, newName) => {
+    if (!isWorkspaceOwner()) return false;
     if (!user) {
       requireAuth(t("prompts.pleaseSignInSaveWorkspace"));
       return;
@@ -642,12 +686,14 @@ export default function ChartPage() {
       const res = await axios.put(`${BACKEND_URL}/api/user/workspaces/${workspaceId}`, {
         name: newName,
       });
+      if (!isWorkspaceOwner()) return false;
       const updated = res.data?.workspace;
       setWorkspaces((prev) =>
         prev.map((w) => (w.id === workspaceId ? { ...w, name: updated?.name || newName } : w))
       );
       toast.success(t("workspaces.workspaceRenamed", { name: newName }));
     } catch (_) {
+      if (!isWorkspaceOwner()) return false;
       toast.error(t("chart.workspaceRenameError"));
     }
   };
@@ -665,10 +711,12 @@ export default function ChartPage() {
   };
 
   const handleConfirmDeleteWorkspace = async (workspaceId) => {
+    if (!isWorkspaceOwner()) return false;
     if (!user) return;
     try {
       const wsToDelete = workspaces.find((w) => w.id === workspaceId);
       const res = await axios.delete(`${BACKEND_URL}/api/user/workspaces/${workspaceId}`);
+      if (!isWorkspaceOwner()) return false;
       if (res.data?.ok) {
         const remaining = workspaces.filter((w) => w.id !== workspaceId);
         setWorkspaces(remaining);
@@ -686,6 +734,7 @@ export default function ChartPage() {
         toast.success(t("workspaces.workspaceDeleted", { name: wsToDelete?.name || "Workspace" }));
       }
     } catch (_) {
+      if (!isWorkspaceOwner()) return false;
       toast.error(t("chart.workspaceDeleteError"));
     }
   };
@@ -778,17 +827,20 @@ export default function ChartPage() {
     setTheme((prev) => (prev === "dark" ? "light" : "dark"));
   }, [setTheme]);
 
+  const WorkspacePopover = webWorkspaces ? WebWorkspaceMenu : WorkspaceMenuPopover;
+
   return (
-    <div className={`${isMobile ? "h-[100dvh]" : "h-screen"} w-screen flex flex-col bg-background text-foreground overflow-hidden ${theme}`} data-testid="chart-page">
+    <div className={`${isMobile ? "h-[100dvh]" : "h-screen"} w-screen flex flex-col bg-background text-foreground overflow-hidden ${theme}`} data-testid="chart-page" data-native-mobile={nativeMobile ? "true" : undefined}>
       {/* Mobile Portrait / Mobile Landscape Layout */}
       {isMobile ? (
         <div className="relative flex flex-col h-full w-full overflow-hidden">
           {/* Top Bar on Mobile Portrait */}
           {isMobilePortrait && (
-            <div className={`z-40 bg-card/55 backdrop-blur-xl pt-[env(safe-area-inset-top,0px)] ${mobileTab === "watchlist" ? "absolute inset-x-0 top-0" : "shrink-0"}`}>
+            <div data-native-mobile-header className={`z-40 bg-card/55 backdrop-blur-xl pt-[env(safe-area-inset-top,0px)] ${mobileTab === "watchlist" ? "absolute inset-x-0 top-0" : "shrink-0"}`}>
             <MobileTopBar
+              nativeAppearance={nativeMobile}
               symbol={symbol}
-              user={user}
+              user={accountUser}
               currentWorkspaceName={currentWorkspace?.name || "Default"}
               onOpenWorkspaceMenu={handleOpenWorkspaceMenu}
               activeTab={mobileTab}
@@ -820,6 +872,7 @@ export default function ChartPage() {
                     active={symbol}
                     isMobile={true}
                     hideSwitcher={true}
+                    onRefresh={isNativeMobileApp() && user?.user_id && !watchlist.syncing ? refreshMobileWatchlist : undefined}
                     onSelect={(s) => {
                       setSymbol(s);
                       setMobileTab("chart");
@@ -955,8 +1008,6 @@ export default function ChartPage() {
                   setPaywallManualOpen(true);
                 }}
                 onCheckStatus={fetchStatus}
-                onCancelSubscription={cancelSubscription}
-                onReactivateSubscription={reactivateSubscription}
               />
             )}
 
@@ -979,7 +1030,10 @@ export default function ChartPage() {
                 onSaveWorkspace={handleSaveWorkspace}
                 currentWorkspaceName={currentWorkspace?.name || "Default"}
                 onOpenWorkspaceMenu={handleOpenWorkspaceMenu}
-                onOpenSymbolSearch={() => setSearchOpen(true)}
+                onOpenSymbolSearch={() => {
+                  setSearchFromChart(true);
+                  setSearchOpen(true);
+                }}
                 isPineEditorOpen={false}
                 onOpenAlert={handleMainChartOpenAlert}
                 onCrosshairPriceChange={handleMainChartCrosshairPriceChange}
@@ -995,6 +1049,7 @@ export default function ChartPage() {
                 storedParams={storedParams}
                 canUsePineScript={canUseMobilePine}
                 isMobile={isMobile}
+                preserveSelectedSymbolOnRestore={nativeMobile}
               />
             </main>
           </div>
@@ -1008,6 +1063,7 @@ export default function ChartPage() {
               className="relative z-20 h-[calc(68px+env(safe-area-inset-bottom,0px))] w-full shrink-0 border-t border-border bg-card/55 backdrop-blur-xl"
             >
               <MobileBottomNav
+                nativeAppearance={nativeMobile}
                 activeTab={mobileTab}
                 onSelectTab={(tab) => setMobileTab(tab)}
                 alertsBadgeCount={triggeredCount}
@@ -1031,6 +1087,7 @@ export default function ChartPage() {
                   pineScripts={pineScripts}
                   onPineScriptRemoved={handlePineScriptRemoved}
                   pineRunRequest={pineRunRequest}
+                  desktopWeb={desktopWeb}
                   onSaveWorkspace={handleSaveWorkspace}
                   currentWorkspaceName={currentWorkspace?.name || "Default"}
                   onOpenWorkspaceMenu={handleOpenWorkspaceMenu}
@@ -1058,11 +1115,13 @@ export default function ChartPage() {
                   storedParams={storedParams}
                   canUsePineScript={canUseMobilePine}
                   isMobile={false}
+                  preserveSelectedSymbolOnRestore={nativeMobile}
                 />
               </div>
               {canUseMobilePine && (
                 <PineEditorPanel
                   script={activePineScript}
+                  desktopWeb={desktopWeb}
                   onScriptChange={(code) => {
                     // Editing or selecting a community script only changes the editor draft.
                     // Applied scripts are updated only when the user explicitly clicks Add.
@@ -1073,15 +1132,18 @@ export default function ChartPage() {
                       requireAuth(t("prompts.pleaseSignInPineScript"));
                       return;
                     }
+                    if (desktopWeb && (!code.trim() || pineScripts.some((item) => samePineSource(item?.code, code)))) return false;
                     setActivePineScript(code);
                     const match = code.match(/indicator\s*\(\s*["\']([^"\']+)["\']/i);
                     const title = match ? match[1] : "PineScript";
                     const overlay = !/\boverlay\s*=\s*false\b/i.test(code);
+                    const entry = { id: "pine-" + Date.now(), title, code, overlay };
                     setPineScripts((prev) => {
+                      if (desktopWeb) return appendPineWorkspaceScript(prev, entry);
                       const list = Array.isArray(prev) ? prev : [];
                       const existing = list.find((item) => item.code === code || item.title === title);
                       if (existing) return list.map((item) => item.id === existing.id ? { ...item, title, code, overlay } : item);
-                      return [...list, { id: "pine-" + Date.now(), title, code, overlay }];
+                      return [...list, entry];
                     });
                     pineRunRequestCounterRef.current += 1;
                     setPineRunRequest({
@@ -1103,13 +1165,20 @@ export default function ChartPage() {
               <aside
                 style={{ width: `${sidebarWidth}px` }}
                 className="shrink-0 border-l border-border bg-card flex flex-col min-h-0 relative group/sidebar"
+                id="chart-right-sidebar"
                 data-testid="right-sidebar"
               >
                 {/* Horizontal Sidebar Resizer Handle (Left Border) */}
                 <div
                   data-testid="sidebar-horizontal-resizer"
                   onMouseDown={handleResizeSidebarMouseDown}
-                  className="absolute top-0 bottom-0 -left-1 w-2 cursor-ew-resize hover:bg-[#2962ff]/40 z-20 transition-colors"
+                  {...(desktopWeb && {
+                    role: "separator", tabIndex: 0, "aria-orientation": "vertical",
+                    "aria-label": t("frontendAudit.sidebarWidth"), "aria-controls": "chart-right-sidebar",
+                    "aria-valuemin": 240, "aria-valuemax": 600, "aria-valuenow": sidebarWidth,
+                    onKeyDown: (e) => handleResizeKey(e, sidebarWidth, setSidebarWidth, 240, "ArrowRight", "ArrowLeft"),
+                  })}
+                  className="absolute top-0 bottom-0 -left-1 w-2 cursor-ew-resize hover:bg-[#2962ff]/40 focus-visible:bg-[#2962ff]/60 focus-visible:outline focus-visible:outline-ring z-20 transition-colors"
                   title={t("chart.dragResizeSidebar")}
                 />
                 <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
@@ -1119,6 +1188,7 @@ export default function ChartPage() {
                       quotes={quotes}
                       active={symbol}
                       isMobile={false}
+                      desktopWeb={desktopWeb}
                       onSelect={setSymbol}
                       onRemove={watchlist.remove}
                       onAdd={(sec, idx) => {
@@ -1183,28 +1253,50 @@ export default function ChartPage() {
                   )}
                 </div>
 
+                {inDesktopNews && (
+                  <button
+                    type="button"
+                    className="web-audit-control shrink-0 border-t border-border bg-background px-3 py-2 text-left font-medium hover:bg-muted focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                    aria-expanded={bottomVisible}
+                    aria-controls="chart-symbol-details"
+                    onClick={() => setNewsDetailsExpanded((value) => !value)}
+                  >
+                    <span aria-hidden="true" className="mr-2">{bottomVisible ? "▾" : "▸"}</span>
+                    {t("frontendAudit.symbolDetails")}
+                  </button>
+                )}
+
                 {/* Panel Resizer Handle */}
-                <div
+                {bottomVisible && <div
                   data-testid="sidebar-bottom-resizer"
                   onMouseDown={handleResizeBottomMouseDown}
-                  className="h-2 bg-[#2a2e39] hover:bg-[#2962ff] cursor-ns-resize transition-colors relative shrink-0 group flex items-center justify-center border-t border-b border-[#1e222d]"
+                  {...(desktopWeb && {
+                    role: "separator", tabIndex: 0, "aria-orientation": "horizontal",
+                    "aria-label": t("frontendAudit.detailsHeight"), "aria-controls": "chart-symbol-details",
+                    "aria-valuemin": 100, "aria-valuemax": 600, "aria-valuenow": bottomHeight,
+                    onKeyDown: (e) => handleResizeKey(e, bottomHeight, setBottomHeight, 100, "ArrowDown", "ArrowUp"),
+                  })}
+                  className="h-2 bg-[#2a2e39] hover:bg-[#2962ff] focus-visible:bg-[#2962ff] focus-visible:outline focus-visible:outline-ring cursor-ns-resize transition-colors relative shrink-0 group flex items-center justify-center border-t border-b border-[#1e222d]"
                   title={t("chart.dragResizeBottom")}
                 >
                   <div className="w-8 h-1 rounded-full bg-[#50535e] group-hover:bg-white transition-colors" />
                   <div className="absolute inset-x-0 -top-1 -bottom-1 cursor-ns-resize" />
-                </div>
+                </div>}
 
                 {/* Bottom Symbol Details & News Panel */}
                 <div
+                  id="chart-symbol-details"
+                  hidden={!bottomVisible}
                   style={{ height: `${bottomHeight}px` }}
                   className="shrink-0 overflow-y-auto tv-scroll bg-background"
                 >
                   <SymbolDetails symbol={symbol} quote={quotes[symbol]} />
-                  <SymbolNews symbol={symbol} fontSize={fontSize} />
+                  <SymbolNews symbol={symbol} fontSize={fontSize} reducedMotion={desktopWeb} />
                 </div>
               </aside>
             )}
             <RightRail
+              desktopWeb={desktopWeb}
               active={rail}
               onSelect={(id) => setRail((prev) => (prev === id ? null : id))}
               badges={{ alerts: triggeredCount }}
@@ -1216,15 +1308,13 @@ export default function ChartPage() {
               subStatus={subStatus}
               onOpenPaywall={() => setPaywallManualOpen(true)}
               onCheckStatus={fetchStatus}
-              onCancelSubscription={cancelSubscription}
-              onReactivateSubscription={reactivateSubscription}
             />
           </div>
         </>
       )}
 
       {/* Shared Modals */}
-      <AuthDialog open={authOpen} onOpenChange={setAuthOpen} message={authMessage} />
+      <AuthDialog webChart={!isNativeMobileApp()} open={authOpen} onOpenChange={setAuthOpen} message={authMessage} />
       <ListNameDialog open={!!listDialog} onOpenChange={(o) => !o && setListDialog(null)} mode={listDialog} list={watchlist.active} onSubmit={onListSubmit} />
       <AlertDialog
         open={alertOpen}
@@ -1245,9 +1335,11 @@ export default function ChartPage() {
       <SymbolSearch
         isMobile={isMobile}
         open={searchOpen}
+        addFromResult={!searchFromChart}
         onOpenChange={(open) => {
           setSearchOpen(open);
           if (!open) {
+            setSearchFromChart(false);
             setTargetSection(null);
           }
         }}
@@ -1270,17 +1362,23 @@ export default function ChartPage() {
         />
       )}
       <PaywallModal
-        open={showPaywall || paywallManualOpen}
+        open={(showPaywall && !dismissedAutoPaywall) || paywallManualOpen}
+        allowGuestDismiss={Boolean(accountUser && !user)}
         subStatus={subStatus}
         offerings={offerings}
         onSync={syncRevenueCat}
-        onClose={() => setPaywallManualOpen(false)}
+        onClose={() => {
+          setDismissedAutoPaywall(true);
+          setPaywallManualOpen(false);
+        }}
       />
 
       {/* Workspace Menu Popover & Dialogs */}
-      <WorkspaceMenuPopover
+      <WorkspacePopover
+        key={webWorkspaces ? (user?.user_id || "guest") : undefined}
         open={workspaceMenuOpen}
-        onClose={() => setWorkspaceMenuOpen(false)}
+        onClose={closeWorkspaceMenu}
+        restoreFocus={restoreWorkspaceFocus}
         workspaces={workspaces}
         activeWorkspaceId={activeWorkspaceId}
         onSelectWorkspace={handleSelectWorkspace}
@@ -1291,18 +1389,28 @@ export default function ChartPage() {
         user={user}
         anchorEl={workspaceMenuAnchor}
       />
-      <NewWorkspaceDialog
-        open={newWorkspaceDialogOpen}
-        onOpenChange={setNewWorkspaceDialogOpen}
-        onCreate={handleCreateWorkspace}
-      />
-      <SaveAsWorkspaceDialog
-        open={saveAsDialogOpen}
-        onOpenChange={setSaveAsDialogOpen}
-        currentName={currentWorkspace?.name || "Default"}
-        onSaveAs={handleSaveAsWorkspace}
-      />
+      {webWorkspaces ? (
+        <>
+          <WebWorkspaceNameDialog key={`new-${user?.user_id || "guest"}`} mode="new" open={newWorkspaceDialogOpen} onOpenChange={setNewWorkspaceDialogOpen} onSubmit={handleCreateWorkspace} restoreFocus={restoreWorkspaceFocus} />
+          <WebWorkspaceNameDialog key={`copy-${user?.user_id || "guest"}`} mode="copy" open={saveAsDialogOpen} onOpenChange={setSaveAsDialogOpen} currentName={currentWorkspace?.name || t("workspaces.defaultName")} onSubmit={handleSaveAsWorkspace} restoreFocus={restoreWorkspaceFocus} />
+        </>
+      ) : (
+        <>
+          <NewWorkspaceDialog
+            open={newWorkspaceDialogOpen}
+            onOpenChange={setNewWorkspaceDialogOpen}
+            onCreate={handleCreateWorkspace}
+          />
+          <SaveAsWorkspaceDialog
+            open={saveAsDialogOpen}
+            onOpenChange={setSaveAsDialogOpen}
+            currentName={currentWorkspace?.name || "Default"}
+            onSaveAs={handleSaveAsWorkspace}
+          />
+        </>
+      )}
       <DeleteWorkspaceDialog
+        restoreFocus={webWorkspaces ? restoreWorkspaceFocus : undefined}
         open={!!deleteWorkspaceTarget}
         onOpenChange={(open) => !open && setDeleteWorkspaceTarget(null)}
         workspace={deleteWorkspaceTarget}
@@ -1311,6 +1419,8 @@ export default function ChartPage() {
       />
       {/* Mobile News Detail Bottom Sheet */}
       <MobileNewsSheet
+        nativeAppearance={nativeMobile}
+        theme={theme}
         item={selectedMobileNews}
         fontSize={fontSize}
         open={Boolean(selectedMobileNews)}
@@ -1325,3 +1435,4 @@ export default function ChartPage() {
     </div>
   );
 }
+

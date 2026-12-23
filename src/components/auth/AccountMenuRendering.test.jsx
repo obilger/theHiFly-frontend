@@ -7,9 +7,13 @@ import { MobileAccountContent, MobileAccountSheet } from "../layout/MobileAccoun
 import pkg from "../../../package.json";
 import { LanguageProvider } from "@/i18n/LanguageContext";
 
+const mockForgot = jest.fn();
+let mockProvider = "email";
+
 jest.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: { email: "test@example.com", name: "Test User", alias: "tester" },
+    forgotPassword: mockForgot,
+    user: { user_id: "fixture", provider: mockProvider, email: "test@example.com", name: "Test User", alias: "tester" },
     logout: jest.fn(),
     updateProfile: jest.fn(),
   }),
@@ -21,7 +25,7 @@ jest.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenu: ({ children }) => <div data-testid="dropdown-menu-mock">{children}</div>,
   DropdownMenuTrigger: ({ children }) => <div>{children}</div>,
   DropdownMenuContent: ({ children }) => <div data-testid="dropdown-content-mock">{children}</div>,
-  DropdownMenuItem: ({ children, ...props }) => <div {...props}>{children}</div>,
+  DropdownMenuItem: ({ children, asChild, ...props }) => asChild ? children : <div {...props}>{children}</div>,
   DropdownMenuSeparator: () => <hr />,
 }));
 
@@ -38,6 +42,8 @@ describe("AccountMenu and MobileAccountSheet version and language display", () =
   let root = null;
 
   beforeEach(() => {
+    mockProvider = "email";
+    mockForgot.mockReset();
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -52,6 +58,45 @@ describe("AccountMenu and MobileAccountSheet version and language display", () =
     delete window.IS_THEHIFLY_NATIVE_APP;
     delete window.ReactNativeWebView;
     localStorage.removeItem("app-language");
+  });
+
+  test("profile actions share the display mode highlight and have icons", async () => {
+    await act(async () => root.render(<AccountMenu subStatus={{ status: "active", billing_provider: "revenuecat" }} />));
+    const badge = container.querySelector("[data-testid=user-status-pro]");
+    expect(badge).not.toBeNull();
+    expect(badge.querySelector("[data-testid=manage-subscription]")).toBeNull();
+    expect(badge.querySelector("[data-testid=change-password]")).toBeNull();
+    for (const id of ["account-theme-toggle", "change-password", "manage-subscription"]) {
+      const row = container.querySelector("[data-testid=" + id + "]");
+      expect(row.classList.contains("hover:bg-muted")).toBe(true);
+      expect(row.classList.contains("focus:bg-muted")).toBe(true);
+      expect(row.className).not.toMatch(/underline|ring-2/);
+      expect(row.querySelector("svg")).not.toBeNull();
+    }
+  });
+
+  test("requires confirmation, supports retry and uses only the signed-in email", async () => {
+    mockForgot.mockRejectedValueOnce(new Error("network")).mockResolvedValueOnce({});
+    await act(async () => root.render(<AccountMenu />));
+    const find = (id) => container.querySelector("[data-testid=" + id + "]");
+    act(() => find("change-password").click());
+    expect(mockForgot).not.toHaveBeenCalled();
+    act(() => find("change-password-cancel").click());
+    expect(find("change-password-send")).toBeNull();
+    act(() => find("change-password").click());
+    await act(async () => find("change-password-send").click());
+    expect(find("change-password-error")).not.toBeNull();
+    await act(async () => find("change-password-send").click());
+    expect(mockForgot).toHaveBeenLastCalledWith("test@example.com");
+    expect(find("change-password-status")).not.toBeNull();
+    expect(find("change-password-send")).toBeNull();
+  });
+
+  test.each([["google", false], ["email", true], ["email", false]])("profile availability for %s native=%s", async (provider, native) => {
+    mockProvider = provider;
+    window.IS_THEHIFLY_NATIVE_APP = native;
+    await act(async () => root.render(<><AccountMenu /><MobileAccountContent /></>));
+    expect(container.querySelectorAll("[data-testid=change-password]")).toHaveLength(provider === "email" && !native ? 2 : 0);
   });
 
   test("AccountMenu displays the web version and language options without flag icons", async () => {

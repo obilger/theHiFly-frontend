@@ -1,11 +1,14 @@
-import { useState, useEffect } from "react";
+import { isNativeMobileApp } from "@/lib/nativeBridge";
+import { useState, useEffect, useId, useLayoutEffect } from "react";
 import { Check, Eye, EyeOff, Loader2, MailCheck, Clock } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
-import { formatApiError, useAuth } from "@/hooks/useAuth";
+import { authErrorKey } from "@/hooks/authMessages";
+import { useAuth } from "@/hooks/useAuth";
 import { useTranslation } from "@/i18n/LanguageContext";
 import { useLocation } from "react-router-dom";
+import { takePasswordResetToken } from "./passwordResetLocation";
 
 const inputCls = "w-full h-12 rounded bg-background border border-border focus:border-[#2962ff] outline-none px-3 text-foreground placeholder:text-muted-foreground text-[17px]";
 const tabCls = "flex-1 data-[state=active]:bg-transparent data-[state=active]:text-[#2962ff] data-[state=active]:shadow-none text-muted-foreground rounded-none border-b-2 border-transparent data-[state=active]:border-[#2962ff]";
@@ -22,8 +25,12 @@ const GoogleButton = ({ onClick, text }) => (
   </button>
 );
 
-export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", onSuccess }) => {
-  const { user, login, register, resendVerification, forgotPassword, resetPassword, loginWithGoogle, joinWaitlist, config } = useAuth();
+export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", onSuccess, webChart = false }) => {
+  const fieldsId = useId();
+  const fieldLabel = (name, key) => webChart && (
+    <label htmlFor={`${fieldsId}-${name}`} className="web-auth-label block pb-1 font-medium text-foreground">{t(key)}</label>
+  );
+  const { user, checkAuth, login, register, resendVerification, forgotPassword, resetPassword, loginWithGoogle, joinWaitlist, config } = useAuth();
   const location = useLocation();
   const { t, lang } = useTranslation();
   const [dialogTheme, setDialogTheme] = useState(() =>
@@ -41,10 +48,10 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
   // OAuth callbacks update the shared auth context asynchronously, including native WebView callbacks.
   // Close the dialog as soon as the authenticated session is available.
   useEffect(() => {
-    if (!open || !user) return;
+    if (!open || !user || (view === "reset" && !isNativeMobileApp())) return;
     onOpenChange(false);
     onSuccess?.(user);
-  }, [open, user, onOpenChange, onSuccess]);
+  }, [open, user, onOpenChange, onSuccess, view]);
   const [form, setForm] = useState({ email: "", password: "", name: "" });
   const [waitlistFullName, setWaitlistFullName] = useState("");
   const [waitlistSuccess, setWaitlistSuccess] = useState(false);
@@ -56,20 +63,21 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
+  const [errorKey, setError] = useState(null);
   const [pendingEmail, setPendingEmail] = useState(null);
+  const [verificationDeliveryFailed, setVerificationDeliveryFailed] = useState(false);
+  const [resending, setResending] = useState(false);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const token = params.get("reset_token") || params.get("token");
+  useLayoutEffect(() => {
+    const token = takePasswordResetToken(window.location, window.history);
     if (token) {
       setResetToken(token);
       setView("reset");
       setError(null);
       if (onOpenChange) onOpenChange(true);
     }
-  }, [onOpenChange]);
+  }, [location.key, onOpenChange]);
 
   const policy = config?.password_policy || {
     min_length: 8,
@@ -115,10 +123,14 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
     return t("auth.passwordComplexityError");
   };
 
+  const error = errorKey === "auth.passwordComplexityError"
+    ? getPasswordComplexityErrorMessage(view === "reset" ? resetPwdInfo : pwdInfo)
+    : errorKey && t(errorKey);
+
   const submit = async () => {
     setError(null);
     if (tab === "register" && config?.signup_enabled !== false && !pwdInfo.allPassed) {
-      setError(getPasswordComplexityErrorMessage(pwdInfo));
+      setError("auth.passwordComplexityError");
       return;
     }
     setBusy(true);
@@ -133,19 +145,19 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
       } else {
         const res = await register(form.email.trim(), form.password, form.name);
         if (res?.email_verification_required !== false) {
+          setVerificationDeliveryFailed(res?.verification_email_sent === false);
           setPendingEmail(form.email.trim());
         } else {
-          const u = await login(form.email.trim(), form.password);
-          toast.success(t("auth.accountCreatedWelcome", { name: u.name }));
-          onOpenChange(false);
-          if (onSuccess) {
-            onSuccess(u);
-          }
+          // A neutral registration response does not imply a new account.
+          // Require an explicit sign-in instead of opening the paywall here.
+          setForm(f => ({ ...f, password: "", name: "" }));
+          setShowPassword(false);
+          setView("registration_submitted");
         }
       }
     } catch (e) {
       const d = e?.response?.data?.detail;
-      setError(formatApiError(d));
+      setError(authErrorKey(d));
       if (tab === "login" && typeof d === "string" && (d.includes("non confirmée") || d.toLowerCase().includes("unconfirmed"))) setPendingEmail(form.email.trim());
     }
     setBusy(false);
@@ -159,14 +171,14 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
     try {
       const res = await joinWaitlist(form.email.trim(), waitlistFullName.trim() || null, lang);
       if (res?.status === "already_registered") {
-        setError(t("auth.waitlistAlreadyRegistered"));
+        setError("auth.waitlistAlreadyRegistered");
       } else if (res?.status === "already_joined") {
-        setError(t("auth.waitlistAlreadyJoined"));
+        setError("auth.waitlistAlreadyJoined");
       } else {
         setWaitlistSuccess(true);
       }
     } catch (err) {
-      setError(formatApiError(err.message));
+      setError(authErrorKey(err?.response?.data?.detail));
     }
     setBusy(false);
   };
@@ -179,7 +191,7 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
       await forgotPassword(forgotEmail.trim());
       setView("reset_sent");
     } catch (e) {
-      setError(formatApiError(e?.response?.data?.detail));
+      setError(authErrorKey(e?.response?.data?.detail));
     }
     setBusy(false);
   };
@@ -187,41 +199,45 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
   const handleResetPasswordSubmit = async () => {
     setError(null);
     if (newPassword !== confirmPassword) {
-      setError(t("auth.passwordsDoNotMatch"));
+      setError("auth.passwordsDoNotMatch");
       return;
     }
     if (!resetPwdInfo.allPassed) {
-      setError(getPasswordComplexityErrorMessage(resetPwdInfo));
+      setError("auth.passwordComplexityError");
       return;
     }
     setBusy(true);
     try {
       await resetPassword(resetToken, newPassword);
+      // A completed reset revokes the target account sessions, including this browser.
+      if (user && !isNativeMobileApp()) await checkAuth();
       toast.success(t("auth.passwordResetSuccess"));
-      // Clear URL parameter
-      window.history.replaceState({}, document.title, window.location.pathname);
+      setResetToken("");
       setView("auth");
       setTab("login");
       setNewPassword("");
       setConfirmPassword("");
     } catch (e) {
-      setError(formatApiError(e?.response?.data?.detail));
+      setError(authErrorKey(e?.response?.data?.detail));
     }
     setBusy(false);
   };
 
   const resend = async () => {
+    setResending(true);
     try {
       await resendVerification(pendingEmail);
-      toast.success(t("auth.confirmationResent"));
+      toast.info(t("auth.confirmationResendRequested"));
     } catch (e) {
-      toast.error(formatApiError(e?.response?.data?.detail));
+      toast.error(t(authErrorKey(e?.response?.data?.detail)));
+    } finally {
+      setResending(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) { setError(null); setPendingEmail(null); setView("auth"); setWaitlistSuccess(false); setWaitlistFullName(""); } }}>
-      <DialogContent className={`${dialogTheme === "light" ? "light" : ""} bg-card border-border text-foreground max-w-sm p-0 gap-0`} data-testid="auth-dialog">
+    <Dialog open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) { setError(null); setPendingEmail(null); setVerificationDeliveryFailed(false); setResetToken(""); setNewPassword(""); setConfirmPassword(""); setView("auth"); setWaitlistSuccess(false); setWaitlistFullName(""); } }}>
+      <DialogContent {...(webChart && { "aria-describedby": undefined })} className={`${dialogTheme === "light" ? "light" : ""} bg-card border-border text-foreground max-w-sm p-0 gap-0 ${webChart ? "web-chart-auth max-h-[90dvh] overflow-y-auto motion-reduce:!animate-none" : ""}`} closeLabel={webChart ? t("frontendAudit.close") : undefined} overlayClassName={webChart ? "motion-reduce:!animate-none" : undefined} data-testid="auth-dialog">
         <div className="px-4 h-12 flex items-center border-b border-border">
           <DialogTitle className="text-[18px] font-semibold">{t("auth.myAccount")}</DialogTitle>
         </div>
@@ -233,21 +249,36 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
         {pendingEmail ? (
           <div className="p-5 space-y-3 text-center" data-testid="verify-pending">
             <MailCheck size={34} className="mx-auto text-[#089981]" />
-            <p className="text-[17px]">
-              {t("auth.confirmationSentTo", { email: "__EMAIL__" }).split("__EMAIL__")[0]}
-              <strong className="font-semibold text-foreground">{pendingEmail}</strong>
-              {t("auth.confirmationSentTo", { email: "__EMAIL__" }).split("__EMAIL__")[1] || ""}
-            </p>
-            <p className="text-[16px] text-muted-foreground">{t("auth.confirmationInstructions")}</p>
-            <button type="button" onClick={resend} data-testid="resend-verification-button" className="text-[16px] text-[#2962ff] hover:underline">{t("auth.resendEmail")}</button>
+            {verificationDeliveryFailed ? (
+              <p role="status" className="text-[17px]">{t("auth.confirmationDeliveryFailed")}</p>
+            ) : (
+              <>
+                <p className="text-[17px]">
+                  {t("auth.confirmationSentTo", { email: "__EMAIL__" }).split("__EMAIL__")[0]}
+                  <strong className="font-semibold text-foreground">{pendingEmail}</strong>
+                  {t("auth.confirmationSentTo", { email: "__EMAIL__" }).split("__EMAIL__")[1] || ""}
+                </p>
+                <p className="text-[16px] text-muted-foreground">{t("auth.confirmationInstructions")}</p>
+              </>
+            )}
+            <button type="button" disabled={resending} onClick={resend} data-testid="resend-verification-button" className="text-[16px] text-[#2962ff] hover:underline disabled:opacity-50">{t("auth.resendEmail")}</button>
             <div>
-              <button type="button" onClick={() => { setPendingEmail(null); setTab("login"); setView("auth"); setError(null); }} data-testid="back-to-login-button" className="h-11 px-4 rounded bg-[#2962ff] text-white text-[16px] font-semibold">{t("auth.backToLogin")}</button>
+              <button type="button" onClick={() => { setPendingEmail(null); setVerificationDeliveryFailed(false); setTab("login"); setView("auth"); setError(null); }} data-testid="back-to-login-button" className="h-11 px-4 rounded bg-[#2962ff] text-white text-[16px] font-semibold">{t("auth.backToLogin")}</button>
+            </div>
+          </div>
+        ) : view === "registration_submitted" ? (
+          <div className="p-5 space-y-3 text-center" data-testid="registration-submitted">
+            <p role="status" className="text-[17px]">{t("auth.registrationSubmitted")}</p>
+            <div className="flex flex-col gap-3">
+              <button type="button" onClick={() => { setView("auth"); setTab("login"); setError(null); }} data-testid="registration-sign-in" className="h-11 px-4 rounded bg-[#2962ff] text-white text-[16px] font-semibold">{t("auth.signIn")}</button>
+              <button type="button" onClick={() => { setForgotEmail(form.email); setView("forgot"); setError(null); }} className="text-[16px] text-[#2962ff] hover:underline">{t("auth.forgotPassword")}</button>
             </div>
           </div>
         ) : view === "forgot" ? (
           <div className="p-4 space-y-3" onKeyDown={(e) => e.key === "Enter" && !busy && handleForgotPasswordSubmit()}>
             <p className="text-[17px] text-muted-foreground">{t("auth.forgotPasswordDesc")}</p>
-            <input
+            {fieldLabel("forgot-email", "auth.emailAddress")}
+            <input id={webChart ? `${fieldsId}-forgot-email` : undefined}
               type="email"
               value={forgotEmail}
               onChange={(e) => setForgotEmail(e.target.value)}
@@ -255,7 +286,7 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
               data-testid="forgot-email-input"
               className={inputCls}
             />
-            {error && <div className="text-[16px] text-[#f23645]" data-testid="auth-error">{error}</div>}
+            {error && <div className="text-[16px] text-[#f23645]" role={webChart ? "alert" : undefined} data-testid="auth-error">{error}</div>}
             <button
               type="button"
               onClick={handleForgotPasswordSubmit}
@@ -296,8 +327,9 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
         ) : view === "reset" ? (
           <div className="p-4 space-y-3" onKeyDown={(e) => e.key === "Enter" && !busy && handleResetPasswordSubmit()}>
             <p className="text-[17px] font-semibold text-foreground">{t("auth.forgotPasswordTitle")}</p>
+            {fieldLabel("reset-new-password", "auth.newPassword")}
             <div className="relative">
-              <input
+              <input id={webChart ? `${fieldsId}-reset-new-password` : undefined}
                 type={showNewPassword ? "text" : "password"}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
@@ -314,8 +346,9 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
                 {showNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
             </div>
+            {fieldLabel("reset-confirm-password", "auth.confirmNewPassword")}
             <div className="relative">
-              <input
+              <input id={webChart ? `${fieldsId}-reset-confirm-password` : undefined}
                 type={showConfirmPassword ? "text" : "password"}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
@@ -339,7 +372,7 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
                   <span style={{ color: resetPwdInfo.level.color }} className="font-semibold" data-testid="password-strength-label">{resetPwdInfo.level.label}</span>
                 </div>
                 <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
-                  <div className="h-full transition-all duration-300" style={{ width: `${resetPwdInfo.level.percent}%`, backgroundColor: resetPwdInfo.level.color }} data-testid="password-strength-bar" />
+                  <div className={`h-full transition-all duration-300 ${webChart ? "motion-reduce:transition-none" : ""}`} style={{ width: `${resetPwdInfo.level.percent}%`, backgroundColor: resetPwdInfo.level.color }} data-testid="password-strength-bar" />
                 </div>
                 <div className="grid grid-cols-2 gap-1 pt-1 text-[15px]">
                   {resetPwdInfo.checks.filter(c => c.active).map((c) => (
@@ -351,7 +384,7 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
                 </div>
               </div>
             )}
-            {error && <div className="text-[16px] text-[#f23645]" data-testid="auth-error">{error}</div>}
+            {error && <div className="text-[16px] text-[#f23645]" role={webChart ? "alert" : undefined} data-testid="auth-error">{error}</div>}
             <button
               type="button"
               onClick={handleResetPasswordSubmit}
@@ -401,14 +434,16 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
                       </div>
                     </div>
 
-                    <input
+                    {fieldLabel("waitlist-name", "auth.waitlistFullName")}
+                    <input id={webChart ? `${fieldsId}-waitlist-name` : undefined}
                       value={waitlistFullName}
                       onChange={(e) => setWaitlistFullName(e.target.value)}
                       placeholder={t("auth.waitlistFullName")}
                       data-testid="waitlist-name-input"
                       className={inputCls}
                     />
-                    <input
+                    {fieldLabel("waitlist-email", "auth.waitlistEmail")}
+                    <input id={webChart ? `${fieldsId}-waitlist-email` : undefined}
                       type="email"
                       value={form.email}
                       onChange={set("email")}
@@ -417,7 +452,7 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
                       className={inputCls}
                     />
 
-                    {error && <div className="text-[16px] text-[#f23645]" data-testid="auth-error">{error}</div>}
+                    {error && <div className="text-[16px] text-[#f23645]" role={webChart ? "alert" : undefined} data-testid="auth-error">{error}</div>}
 
                     <button
                       type="button"
@@ -437,7 +472,7 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
                   <GoogleButton
                     onClick={() => {
                       const targetPath = location.pathname.startsWith("/chart") || location.pathname.startsWith("/app")
-                        ? `${location.pathname}${location.search}`
+                        ? `${location.pathname}${window.location.search}`
                         : "/chart";
                       loginWithGoogle(targetPath);
                     }}
@@ -445,11 +480,14 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
                   />
                   <div className="flex items-center gap-2 text-[15px] text-muted-foreground"><span className="flex-1 h-px bg-muted" />{t("auth.orByEmail")}<span className="flex-1 h-px bg-muted" /></div>
                   <TabsContent value="register" className="m-0 space-y-3">
-                    <input value={form.name} onChange={set("name")} placeholder={t("auth.fullNameOptional")} data-testid="register-name-input" className={inputCls} />
+                    {fieldLabel("register-name", "auth.fullNameOptional")}
+                    <input id={webChart ? `${fieldsId}-register-name` : undefined} value={form.name} onChange={set("name")} placeholder={t("auth.fullNameOptional")} data-testid="register-name-input" className={inputCls} />
                   </TabsContent>
-                  <input type="email" value={form.email} onChange={set("email")} placeholder={t("auth.emailAddress")} data-testid="auth-email-input" className={inputCls} />
+                  {fieldLabel("auth-email", "auth.emailAddress")}
+                  <input id={webChart ? `${fieldsId}-auth-email` : undefined} type="email" value={form.email} onChange={set("email")} placeholder={t("auth.emailAddress")} data-testid="auth-email-input" className={inputCls} />
+                  {fieldLabel("auth-password", "auth.password")}
                   <div className="relative">
-                    <input
+                    <input id={webChart ? `${fieldsId}-auth-password` : undefined}
                       type={showPassword ? "text" : "password"}
                       value={form.password}
                       onChange={set("password")}
@@ -485,7 +523,7 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
                         <span style={{ color: pwdInfo.level.color }} className="font-semibold" data-testid="password-strength-label">{pwdInfo.level.label}</span>
                       </div>
                       <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
-                        <div className="h-full transition-all duration-300" style={{ width: `${pwdInfo.level.percent}%`, backgroundColor: pwdInfo.level.color }} data-testid="password-strength-bar" />
+                        <div className={`h-full transition-all duration-300 ${webChart ? "motion-reduce:transition-none" : ""}`} style={{ width: `${pwdInfo.level.percent}%`, backgroundColor: pwdInfo.level.color }} data-testid="password-strength-bar" />
                       </div>
                       <div className="grid grid-cols-2 gap-1 pt-1 text-[15px]">
                         {pwdInfo.checks.filter(c => c.active).map((c) => (
@@ -497,7 +535,7 @@ export const AuthDialog = ({ open, onOpenChange, message, initialTab = "login", 
                       </div>
                     </div>
                   )}
-                  {error && <div className="text-[16px] text-[#f23645]" data-testid="auth-error">{error}</div>}
+                  {error && <div className="text-[16px] text-[#f23645]" role={webChart ? "alert" : undefined} data-testid="auth-error">{error}</div>}
                   {tab === "register" && (
                     <div className="space-y-1 pt-0.5 text-[16px] text-[#089981]" data-testid="register-perks">
                       <div className="flex items-center gap-1.5" data-testid="perk-no-card">

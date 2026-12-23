@@ -1,13 +1,25 @@
+import { toast } from "sonner";
+import { useTranslation } from "@/i18n/LanguageContext";
+import { googleErrorKey } from "./authMessages";
+import { rememberGoogleOAuthState, takeMatchingGoogleOAuthState } from "./googleOAuthState";
+import { createAuthReplayBoundary } from "./authReplayBoundary";
+import { createBrowserCredentialPolicy, userWithoutCredentials } from "./browserCredentialPolicy";
 import { BACKEND_URL } from "@/lib/backendUrl";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import { isNativeMobileApp, getNativePlatform, openExternalUrl, openGoogleAuthSession, createNativeOAuthPkce, addNativeGoogleOAuthCallbackListener, syncNativeSubscriptionUser } from "@/lib/nativeBridge";
 
 const API = `${BACKEND_URL}/api/auth`;
+const credentials = typeof window !== "undefined"
+  ? createBrowserCredentialPolicy(window.localStorage, isNativeMobileApp)
+  : null;
 axios.defaults.withCredentials = true;
+const authReplay = createAuthReplayBoundary();
+export const invalidateAuthReplay = authReplay.invalidate;
 
-// Attach Authorization and Bypass header if token is stored in localStorage
+// Normal browsers rely on HttpOnly cookies. Keep the existing native-only fallback.
 axios.interceptors.request.use((config) => {
+  if (!authReplay.stamp(config)) throw new axios.CanceledError("Session changed or request cancelled");
   if (!config.headers) {
     config.headers = {};
   }
@@ -17,7 +29,7 @@ axios.interceptors.request.use((config) => {
     const requestUrl = config.url || "";
     const isRefreshRequest =
       requestUrl.includes("/api/auth/refresh") || requestUrl.endsWith("/refresh");
-    const token = localStorage.getItem("auth_access_token") || localStorage.getItem("auth_token");
+    const token = credentials?.readNativeAccessToken();
     // Refresh requests must use the HttpOnly refresh_token cookie, never an access token.
     if (token && !isRefreshRequest && !config.headers["Authorization"]) {
       config.headers["Authorization"] = `Bearer ${token}`;
@@ -28,64 +40,38 @@ axios.interceptors.request.use((config) => {
     }
   }
   return config;
-});
+}, (error) => { throw error; }, { synchronous: true });
 
-// Setup interceptor for 401 response auto-refresh
-let isRefreshing = false;
-let failedQueue = [];
-
-const processQueue = (error) => {
-  failedQueue.forEach((prom) => {
-    if (error) {
-      prom.reject(error);
-    } else {
-      prom.resolve();
-    }
-  });
-  failedQueue = [];
-};
-
+// Coalesce refreshes only within the session that sent the request.
 axios.interceptors.response.use(
   (response) => response,
   async (error) => {
-    const originalRequest = error.config;
+    const request = error.config;
     if (
-      error.response?.status === 401 &&
-      !originalRequest._retry &&
-      !originalRequest.url?.includes("/api/auth/refresh") &&
-      !originalRequest.url?.includes("/api/auth/login")
-    ) {
-      if (isRefreshing) {
-        return new Promise((resolve, reject) => {
-          failedQueue.push({ resolve, reject });
-        })
-          .then(() => axios(originalRequest))
-          .catch((err) => Promise.reject(err));
-      }
+      error.response?.status !== 401 || !request || request._retry ||
+      request.url?.includes("/api/auth/refresh") ||
+      request.url?.includes("/api/auth/login") ||
+      request.url?.includes("/api/auth/logout")
+    ) throw error;
+    if (!authReplay.isCurrent(request)) throw new axios.CanceledError("Session changed or request cancelled");
 
-      originalRequest._retry = true;
-      isRefreshing = true;
-
+    request._retry = true;
+    const token = await authReplay.refresh(async (signal) => {
       try {
-        const { data: refData } = await axios.post(`${API}/refresh`);
-        if (refData?.access_token) {
-          localStorage.setItem("auth_access_token", refData.access_token);
-          if (originalRequest.headers) {
-            originalRequest.headers["Authorization"] = `Bearer ${refData.access_token}`;
-          }
-        }
-        processQueue(null);
-        return axios(originalRequest);
+        const { data } = await axios.post(`${API}/refresh`, undefined, { signal });
+        if (signal.aborted) return null;
+        return credentials?.acceptAccessToken(data?.access_token) || null;
       } catch (refreshError) {
-        localStorage.removeItem("auth_access_token");
-        localStorage.removeItem("auth_token");
-        processQueue(refreshError);
-        return Promise.reject(refreshError);
-      } finally {
-        isRefreshing = false;
+        if (!signal.aborted) {
+          credentials?.clear();
+        }
+        throw refreshError;
       }
-    }
-    return Promise.reject(error);
+    });
+
+    if (!authReplay.isCurrent(request)) throw new axios.CanceledError("Session changed or request cancelled");
+    if (token && request.headers) request.headers["Authorization"] = `Bearer ${token}`;
+    return axios(request);
   }
 );
 
@@ -96,8 +82,6 @@ export const formatApiError = (detail) => {
   if (detail && typeof detail.msg === "string") return detail.msg;
   return String(detail);
 };
-
-const GOOGLE_OAUTH_STATE_KEY = "thehifly_google_oauth_state";
 
 const toBase64Url = (bytes) => {
   let binary = "";
@@ -126,23 +110,26 @@ const createPkcePair = async () => {
   return { verifier, challenge: toBase64Url(new Uint8Array(digest)), state: toBase64Url(stateBytes) };
 };
 
-export const consumeGoogleOAuthState = (receivedState) => {
-  const raw = localStorage.getItem(GOOGLE_OAUTH_STATE_KEY);
-  localStorage.removeItem(GOOGLE_OAUTH_STATE_KEY);
-  if (!raw || !receivedState) throw new Error("Validation OAuth échouée : état de connexion manquant.");
-  let stored;
-  try { stored = JSON.parse(raw); } catch (_) { throw new Error("État OAuth invalide."); }
-  if (stored.state !== receivedState || Date.now() - stored.createdAt > 10 * 60 * 1000) {
-    throw new Error("Validation OAuth échouée ou expirée. Veuillez recommencer la connexion.");
-  }
-  const returnPath = typeof stored.returnPath === "string" && stored.returnPath.startsWith("/") && !stored.returnPath.startsWith("//")
-    ? stored.returnPath : "/chart";
-  return { codeVerifier: stored.codeVerifier, returnPath };
-};
+export const consumeGoogleOAuthState = (receivedState) =>
+  takeMatchingGoogleOAuthState(localStorage, receivedState);
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(undefined);
+  // Keep the native listener stable while using the latest language on return.
+  const { t } = useTranslation();
+  const translate = useRef(t);
+  useLayoutEffect(() => { translate.current = t; }, [t]);
+
+  const [user, setUserState] = useState(undefined);
+  const owner = useRef(undefined);
+  const setUser = useCallback((nextUser) => {
+    const nextOwner = nextUser?.user_id ?? null;
+    if (owner.current !== nextOwner) {
+      owner.current = nextOwner;
+      invalidateAuthReplay();
+    }
+    setUserState(nextUser);
+  }, []);
   const subscriptionUserId = user === undefined ? undefined : user?.user_id ?? null;
   useLayoutEffect(() => {
     if (subscriptionUserId !== undefined) syncNativeSubscriptionUser(subscriptionUserId);
@@ -168,9 +155,10 @@ export const AuthProvider = ({ children }) => {
   // the newly authenticated user with null.
   const authOperationRef = useRef(0);
   const nativeOAuthInProgressRef = useRef(false);
+  const logoutInProgressRef = useRef(false);
 
   const checkAuth = useCallback(async (options = {}) => {
-    if (nativeOAuthInProgressRef.current) return null;
+    if (nativeOAuthInProgressRef.current || logoutInProgressRef.current) return null;
     const operationVersion = authOperationRef.current;
     const { minInterval = 0 } = options;
     const now = Date.now();
@@ -182,25 +170,24 @@ export const AuthProvider = ({ children }) => {
     try {
       const { data } = await axios.get(`${API}/me`);
       if (operationVersion !== authOperationRef.current) return null;
-      if (data?.access_token) {
-        localStorage.setItem("auth_access_token", data.access_token);
-      }
-      setUser(data);
-      return data;
+      credentials?.acceptAccessToken(data?.access_token);
+      const authenticated = userWithoutCredentials(data);
+      setUser(authenticated);
+      return authenticated;
     } catch {
       // Do not let a stale auth check undo a newer successful login.
       if (operationVersion !== authOperationRef.current) return null;
       // The Axios response interceptor already performs one refresh attempt
       // for a 401 and retries the original request on success. A second attempt
       // here would duplicate the refresh when that attempt fails.
-      localStorage.removeItem("auth_access_token");
-      localStorage.removeItem("auth_token");
+      credentials?.clear();
       setUser(null);
       return null;
     }
-  }, []);
+  }, [setUser]);
 
   useEffect(() => {
+    credentials?.clearLegacyBrowserTokens();
     axios.get(`${API}/config`).then((r) => setConfig(r.data)).catch(() => {});
     if (window.location.search?.includes("code=")) return;
     checkAuth();
@@ -210,18 +197,19 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     const onNativeOAuthCallback = async (event) => {
       const { code, state, error } = event.detail || {};
+      if (!code && !error) return;
+      const pending = consumeGoogleOAuthState(state);
+      if (!pending) return;
       if (error) {
-        localStorage.removeItem(GOOGLE_OAUTH_STATE_KEY);
-        console.warn("[Auth] Google OAuth was cancelled or rejected:", error);
+        toast.error(translate.current(googleErrorKey(error)));
         return;
       }
-      if (!code || !state) return;
 
       // Prevent a stale /me response from overwriting the completed login.
       nativeOAuthInProgressRef.current = true;
-      authOperationRef.current += 1;
+      const operationVersion = ++authOperationRef.current;
+      invalidateAuthReplay();
       try {
-        const pending = consumeGoogleOAuthState(state);
         const redirectUri = event.detail?.redirect_uri || config.google_redirect_uri || "https://thehifly.com/auth/callback";
         const clientId = event.detail?.client_id || undefined;
         const { data } = await axios.post(`${API}/google`, {
@@ -230,22 +218,22 @@ export const AuthProvider = ({ children }) => {
           code_verifier: pending.codeVerifier,
           ...(clientId ? { client_id: clientId } : {}),
         });
-        if (data?.access_token) localStorage.setItem("auth_access_token", data.access_token);
-        setUser(data);
+        if (operationVersion !== authOperationRef.current) return;
+        invalidateAuthReplay();
+        credentials?.acceptAccessToken(data?.access_token);
+        setUser(userWithoutCredentials(data));
         window.history.replaceState({}, "", pending.returnPath);
         window.dispatchEvent(new PopStateEvent("popstate"));
       } catch (err) {
+        if (operationVersion !== authOperationRef.current) return;
         setUser(null);
-        console.error("[Auth] Native Google OAuth callback failed:", err);
-        window.dispatchEvent(new CustomEvent("thehifly:auth-error", {
-          detail: err?.response?.data?.detail || err?.message,
-        }));
+        toast.error(translate.current(googleErrorKey(err?.response?.data?.detail)));
       } finally {
         nativeOAuthInProgressRef.current = false;
       }
     };
     return addNativeGoogleOAuthCallbackListener(onNativeOAuthCallback);
-  }, [config.google_redirect_uri]);
+  }, [config.google_redirect_uri, setUser]);
 
   // Automatically verify auth session when window/tab regains focus or visibility
   useEffect(() => {
@@ -272,12 +260,15 @@ export const AuthProvider = ({ children }) => {
     checkAuth,
     refreshConfig: () => axios.get(`${API}/config`).then((r) => setConfig(r.data)),
     login: async (email, password) => {
+      const operationVersion = ++authOperationRef.current;
+      invalidateAuthReplay();
       const { data } = await axios.post(`${API}/login`, { email, password });
-      if (data?.access_token) {
-        localStorage.setItem("auth_access_token", data.access_token);
-      }
-      setUser(data);
-      return data;
+      if (operationVersion !== authOperationRef.current) throw new axios.CanceledError("Session changed");
+      invalidateAuthReplay();
+      credentials?.acceptAccessToken(data?.access_token);
+      const authenticated = userWithoutCredentials(data);
+      setUser(authenticated);
+      return authenticated;
     },
     register: (email, password, name) => axios.post(`${API}/register`, { email, password, name }).then((r) => r.data),
     joinWaitlist: (email, name = null, lang = "en") => axios.post(`${API}/waitlist`, { email, name, lang }).then((r) => r.data),
@@ -285,34 +276,57 @@ export const AuthProvider = ({ children }) => {
     forgotPassword: (email) => axios.post(`${API}/forgot-password`, { email }).then((r) => r.data),
     resetPassword: (token, password) => axios.post(`${API}/reset-password`, { token, password }).then((r) => r.data),
     handleGoogleAuthCode: async (code, redirectUri, codeVerifier) => {
+      const operationVersion = ++authOperationRef.current;
+      invalidateAuthReplay();
       const { data } = await axios.post(`${API}/google`, {
         code,
         redirect_uri: redirectUri,
         code_verifier: codeVerifier,
       });
-      if (data?.access_token) localStorage.setItem("auth_access_token", data.access_token);
-      authOperationRef.current += 1;
-      setUser(data);
-      return data;
+      if (operationVersion !== authOperationRef.current) throw new axios.CanceledError("Session changed");
+      invalidateAuthReplay();
+      credentials?.acceptAccessToken(data?.access_token);
+      const authenticated = userWithoutCredentials(data);
+      setUser(authenticated);
+      return authenticated;
     },
     updateProfile: async (profileData) => {
+      const operationVersion = authOperationRef.current;
+      const requestOwner = owner.current;
       const { data } = await axios.put(`${API}/profile`, profileData);
+      if (operationVersion !== authOperationRef.current || requestOwner !== owner.current) {
+        throw new axios.CanceledError("Session changed");
+      }
       setUser(data);
       return data;
     },
     logout: async () => {
+      if (logoutInProgressRef.current) return false;
+      logoutInProgressRef.current = true;
+      const operationVersion = ++authOperationRef.current; // Ignore session checks started before logout.
+      invalidateAuthReplay();
       if (isNativeMobileApp()) {
-        authOperationRef.current += 1;
         syncNativeSubscriptionUser(null);
         setUser(null);
       }
+      let confirmed = false;
       try {
-        await axios.post(`${API}/logout`);
+        const { data } = await axios.post(`${API}/logout`);
+        confirmed = data?.ok === true;
+      } catch {
+        // Keep local cleanup even when the server could not confirm revocation.
       } finally {
-        localStorage.removeItem("auth_access_token");
-        localStorage.removeItem("auth_token");
+        if (operationVersion === authOperationRef.current) {
+          invalidateAuthReplay();
+          credentials?.clear();
+          setUser(null);
+        }
+        logoutInProgressRef.current = false;
       }
-      setUser(null);
+      if (!confirmed && operationVersion === authOperationRef.current) {
+        toast.error(translate.current("auth.logoutUnconfirmed"));
+      }
+      return confirmed;
     },
     loginWithGoogle: async (returnPath = "/chart") => {
       const isNativeIOS = isNativeMobileApp() && getNativePlatform() === "ios";
@@ -325,18 +339,15 @@ export const AuthProvider = ({ children }) => {
           const { data } = await axios.get(`${API}/config`);
           authConfig = data || {};
           setConfig(authConfig);
-        } catch (configError) {
-          console.error("[Auth] Unable to load Google OAuth configuration:", configError);
-          alert("Impossible de récupérer la configuration Google auprès du backend. Vérifie la connexion au serveur puis réessaie.");
+        } catch {
+          alert(translate.current("auth.googleConfigFailed"));
           return;
         }
       }
 
       const clientId = isNativeIOS ? authConfig.google_ios_client_id : authConfig.google_client_id;
       if (!clientId) {
-        alert(isNativeIOS
-          ? "Le backend a répondu, mais google_ios_client_id est absent de /api/auth/config. Vérifie la configuration du backend utilisé par l’application."
-          : "Le backend a répondu, mais google_client_id est absent de /api/auth/config.");
+        alert(translate.current("auth.googleUnavailable"));
         return;
       }
 
@@ -348,16 +359,18 @@ export const AuthProvider = ({ children }) => {
           ? `${window.location.origin}/auth/callback`
           : (authConfig.google_redirect_uri || `${window.location.origin}/auth/callback`));
 
+      let startedState;
       try {
         const { verifier, challenge, state } = await createPkcePair();
+        startedState = state;
         const safeReturnPath = typeof returnPath === "string" && returnPath.startsWith("/") && !returnPath.startsWith("//")
           ? returnPath : "/chart";
-        localStorage.setItem(GOOGLE_OAUTH_STATE_KEY, JSON.stringify({
+        rememberGoogleOAuthState(localStorage, {
           state,
           codeVerifier: verifier,
           returnPath: safeReturnPath,
           createdAt: Date.now(),
-        }));
+        });
 
         const params = new URLSearchParams({
           response_type: "code",
@@ -374,7 +387,7 @@ export const AuthProvider = ({ children }) => {
         if (isNativeIOS) {
           const authResult = await openGoogleAuthSession(googleAuthUrl, redirectUri);
           if (authResult.type !== "success" && authResult.type !== "opened") {
-            localStorage.removeItem(GOOGLE_OAUTH_STATE_KEY);
+            consumeGoogleOAuthState(startedState);
           }
         } else if (isNativeMobileApp()) {
           await openExternalUrl(googleAuthUrl);
@@ -382,12 +395,11 @@ export const AuthProvider = ({ children }) => {
           window.location.href = googleAuthUrl;
         }
       } catch (error) {
-        localStorage.removeItem(GOOGLE_OAUTH_STATE_KEY);
-        console.error("[Auth] Unable to start Google OAuth:", error);
-        alert(error?.message || "Impossible de démarrer la connexion Google.");
+        consumeGoogleOAuthState(startedState);
+        alert(translate.current(googleErrorKey(error?.message)));
       }
     },
-  }), [user, config]);
+  }), [user, config, setUser]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

@@ -2,30 +2,19 @@ import React, { useState } from "react";
 import { Zap, Sparkles, Check, ShieldCheck, ArrowRight, Clock } from "lucide-react";
 import PublicLayout from "@/components/public/PublicLayout";
 import { useAuth } from "@/hooks/useAuth";
-import { useSubscription } from "@/hooks/useSubscription";
 import { AuthDialog } from "@/components/auth/AuthDialog";
 import { useTranslation } from "@/i18n/LanguageContext";
 
 export default function PricingPage() {
   const { user, config } = useAuth();
-  const { offerings } = useSubscription();
   const { t } = useTranslation();
   const [selectedPlan, setSelectedPlan] = useState("annual");
   const [authOpen, setAuthOpen] = useState(false);
 
-  const allPkgs = offerings?.current?.packages || [];
-  const monthlyPkg = allPkgs.find(
-    (p) => p.plan_type === "monthly" || p.identifier?.toLowerCase().includes("monthly") || p.identifier?.toLowerCase().includes("month")
-  );
-  const annualPkg = allPkgs.find(
-    (p) => p.plan_type === "annual" || p.identifier?.toLowerCase().includes("annual") || p.identifier?.toLowerCase().includes("year")
-  );
-
-  const storedPricing = offerings?.pricing;
-
+  const storedPricing = config?.showcase_pricing;
+  const mPrice = storedPricing?.monthly_price ?? 1.99;
+  const aPrice = storedPricing?.annual_price ?? 19.99;
   let dynamicSavingsText = null;
-  const mPrice = monthlyPkg?.price ?? storedPricing?.monthly_price ?? 1.99;
-  const aPrice = annualPkg?.price ?? storedPricing?.annual_price ?? 19.99;
 
   if (mPrice && aPrice && mPrice > 0) {
     const annualMonthlyCost = aPrice / 12;
@@ -35,8 +24,8 @@ export default function PricingPage() {
     }
   }
 
-  const monthlyPriceStr = monthlyPkg?.price_string || (mPrice ? `${mPrice.toFixed(2).replace('.', ',')} €` : "1,99 €");
-  const annualPriceStr = annualPkg?.price_string || (aPrice ? `${aPrice.toFixed(2).replace('.', ',')} €` : "19,99 €");
+  const monthlyPriceStr = `${mPrice.toFixed(2).replace('.', ',')} €`;
+  const annualPriceStr = `${aPrice.toFixed(2).replace('.', ',')} €`;
   const annualMonthlyEquivalent = aPrice ? `${(aPrice / 12).toFixed(2).replace('.', ',')} €` : "1,67 €";
 
   const handleAction = () => {
@@ -154,41 +143,33 @@ export default function PricingPage() {
           </div>
         </div>
 
-        {/* Paywall Argumentary & Features Checklist */}
+        {/* Same subscription benefits as the paywall */}
         <div className="max-w-3xl mx-auto rounded-2xl bg-[#1e222d]/60 border border-[#2a2e39] p-8 space-y-6">
           <div className="flex items-center gap-2 text-white font-bold text-lg border-b border-[#2a2e39] pb-4">
             <Sparkles className="w-5 h-5 text-[#2962ff]" />
             <span>{t("subscription.benefitsTitle")}</span>
           </div>
 
-          {/* Highlighted Unlimited Everything Box */}
+          {/* Offer headline */}
           <div className="p-4 rounded-xl bg-gradient-to-r from-[#2962ff]/15 via-[#00b0ff]/10 to-transparent border border-[#2962ff]/30 flex items-center gap-3.5 text-sm text-[#d1d4dc]">
             <Zap className="w-5 h-5 text-[#2962ff] shrink-0 fill-[#2962ff]/30" />
             <span className="leading-snug">
-              <span className="font-bold text-white mr-1">{t("landing.unlimitedEverything")}</span> {t("landing.unlimitedEverythingDesc")}
+              <span className="font-bold text-white">{t("subscription.benefitsCallout")}</span>
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-            {[
-              t("landing.benefitFullAccess"),
-              t("landing.benefitPineEditor"),
-              t("landing.benefitRealTime"),
-              t("landing.benefitCloudSync"),
-            ].map((benefit, idx) => {
-              const isLast = idx === 3;
-              return (
-                <div key={idx} className="flex items-center gap-3 text-sm text-[#b2b5be]">
-                  {isLast ? (
-                    <ShieldCheck className="w-4 h-4 text-[#089981] shrink-0" />
-                  ) : (
-                    <Check className="w-4 h-4 text-[#089981] shrink-0" />
-                  )}
-                  <span>{benefit}</span>
-                </div>
-              );
-            })}
-          </div>
+          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+            {["workspaceBenefit", "watchlistBenefit", "benefit2", "benefit3", "benefit4"].map(key => (
+              <li key={key} className="flex items-center gap-3 text-sm text-[#b2b5be]">
+                {key === "benefit4" ? (
+                  <ShieldCheck className="w-4 h-4 text-[#089981] shrink-0" />
+                ) : (
+                  <Check className="w-4 h-4 text-[#089981] shrink-0" />
+                )}
+                <span>{t(`subscription.${key}`)}</span>
+              </li>
+            ))}
+          </ul>
 
           {/* Guarantees */}
           <div className="flex flex-wrap items-center justify-center gap-6 pt-4 border-t border-[#2a2e39] text-xs text-[#787b86]">

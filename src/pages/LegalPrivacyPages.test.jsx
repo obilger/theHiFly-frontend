@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import LegalPage from "./LegalPage";
 import PrivacyPage from "./PrivacyPage";
 import SupportPage from "./SupportPage";
+import TermsPage from "./TermsPage";
 import { LanguageProvider } from "@/i18n/LanguageContext";
 
 jest.mock("react-router-dom", () => ({
@@ -65,6 +66,19 @@ describe("Legal & Privacy & Support Pages", () => {
     });
 
     expect(container.textContent).toContain("Olivier Bilger");
+  });
+
+  test("links to Apple's official standard EULA from the Terms page", async () => {
+    await act(async () => {
+      root.render(<LanguageProvider><TermsPage /></LanguageProvider>);
+    });
+    const section = container.querySelector('section[aria-labelledby="apple-license"]');
+    expect(section.querySelector("h3").textContent.trim()).toBe("2.1. iOS app license");
+    expect(section.querySelector("p").textContent).toContain("It does not apply to theHiFly website.");
+    const link = section.querySelector("a");
+    expect(link.getAttribute("href")).toBe("https://www.apple.com/legal/internet-services/itunes/dev/stdeula/");
+    expect(link.textContent.trim()).toBe("Apple’s Standard End User License Agreement (EULA)");
+    expect(link.rel).toBe("noopener noreferrer");
   });
 
   test("renders SupportPage with GDPR information notice under the form", async () => {

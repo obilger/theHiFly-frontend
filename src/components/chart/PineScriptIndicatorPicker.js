@@ -1,3 +1,4 @@
+import { getPineLibraryOwner, subscribePineLibraryOwner } from "./pineLibraryOwner";
 import { BACKEND_URL } from "@/lib/backendUrl";
 import axios from "axios";
 import { registerWidgetAction, registerWidgetAttachment } from "@luxalgo/vela/plugin";
@@ -56,6 +57,8 @@ registerWidgetAttachment({
     let communityScripts = [];
     let activeIndicators = [];
     let loading = true;
+    let privateRequest = 0;
+    let disposed = false;
     let bodyRef;
     let palette;
     let styles;
@@ -106,7 +109,8 @@ registerWidgetAttachment({
           const scriptTitle = bodyRef.ownerDocument.createElement("strong");
           scriptTitle.textContent = item.title || item.name || "Untitled";
           scriptTitle.style.cssText = `color:${palette.foreground};font-weight:700;`;
-          author.append(scriptTitle, bodyRef.ownerDocument.createTextNode(` (${item.author_name || "Unknown author"})`));
+          author.append(scriptTitle);
+          if (item.author_name) author.append(bodyRef.ownerDocument.createTextNode(` (${item.author_name})`));
         } else {
           author.textContent = `par ${item.author_name}`;
         }
@@ -277,14 +281,17 @@ registerWidgetAttachment({
     };
 
     const load = async () => {
+      const owner = getPineLibraryOwner();
+      const request = ++privateRequest;
       loading = true;
       renderContent();
       try {
         const [natives, personal, community] = await Promise.all([
           ctx.chart.availableNativeIndicators(),
-          axios.get(`${BACKEND_URL}/api/user/pinescripts`).catch(() => ({ data: { scripts: [] } })),
+          owner ? axios.get(`${BACKEND_URL}/api/user/pinescripts`).catch(() => ({ data: { scripts: [] } })) : null,
           axios.get(`${BACKEND_URL}/api/user/community-pinescripts`).catch(() => ({ data: { scripts: [] } })),
         ]);
+        if (disposed || request !== privateRequest || owner !== getPineLibraryOwner()) return;
         nativeIndicators = (natives || [])
           .filter((item) => item.supported)
           .sort((a, b) => String(a.title || a.name || a.type || "")
@@ -292,15 +299,17 @@ registerWidgetAttachment({
               sensitivity: "base",
               numeric: true,
             }));
-        personalScripts = personal.data?.scripts || [];
+        personalScripts = personal?.data?.scripts || [];
         communityScripts = [...COMMUNITY_SCRIPTS, ...(community.data?.scripts || [])];
         refreshActiveIndicators();
         renderTabs();
       } catch (error) {
-        ctx.toast?.("Some indicator lists could not be loaded", "error");
+        if (!disposed && request === privateRequest) ctx.toast?.("Some indicator lists could not be loaded", "error");
       } finally {
-        loading = false;
-        renderContent();
+        if (!disposed && request === privateRequest) {
+          loading = false;
+          renderContent();
+        }
       }
     };
     const dialog = new Dialog({
@@ -348,7 +357,14 @@ registerWidgetAttachment({
       },
     });
     dialogs.set(ctx.host, dialog);
-    return () => { dialogs.delete(ctx.host); dialog.destroy(); };
+    const unsubscribe = subscribePineLibraryOwner(() => {
+      privateRequest++;
+      personalScripts = [];
+      searchQuery = "";
+      if (searchInput) searchInput.value = "";
+      if (bodyRef) void load();
+    });
+    return () => { disposed = true; unsubscribe(); dialogs.delete(ctx.host); dialog.destroy(); };
   },
 });
 

@@ -18,10 +18,16 @@ export const LanguageProvider = ({ children }) => {
         // ignore URL parsing errors
       }
     }
-    return (typeof localStorage !== "undefined" && localStorage.getItem("app-language")) || "en";
+    const saved = typeof localStorage !== "undefined" && localStorage.getItem("app-language");
+    return SUPPORTED_LANGUAGES.includes(saved) ? saved : "en";
   });
 
   useEffect(() => {
+    if (!SUPPORTED_LANGUAGES.includes(lang)) return;
+    if (typeof document !== "undefined") document.documentElement.lang = lang;
+    if (typeof window !== "undefined" && window.IS_THEHIFLY_NATIVE_APP === true) {
+      window.ReactNativeWebView?.postMessage?.(JSON.stringify({ type: "SYNC_UI_LANGUAGE", payload: { locale: lang } }));
+    }
     if (typeof localStorage !== "undefined") {
       localStorage.setItem("app-language", lang);
     }

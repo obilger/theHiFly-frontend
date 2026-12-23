@@ -1,3 +1,4 @@
+import { openExternalUrl } from "@/lib/nativeBridge";
 import { ExternalLink, Newspaper } from "lucide-react";
 import { useNews } from "@/hooks/useNews";
 import { displaySymbol } from "@/lib/format";
@@ -24,7 +25,7 @@ function formatTimeAgo(dateStr, t) {
   }
 }
 
-export const SymbolNews = ({ symbol, onSelectNews, fontSize = "14" }) => {
+export const SymbolNews = ({ symbol, onSelectNews, fontSize = "14", reducedMotion = false }) => {
   const { news, loading } = useNews(symbol, "active");
   const { t } = useTranslation();
   const topNews = news.slice(0, 4);
@@ -33,7 +34,7 @@ export const SymbolNews = ({ symbol, onSelectNews, fontSize = "14" }) => {
     if (onSelectNews) {
       onSelectNews(item);
     } else if (item.link) {
-      window.open(item.link, "_blank", "noopener,noreferrer");
+      void openExternalUrl(item.link);
     }
   };
 
@@ -44,7 +45,7 @@ export const SymbolNews = ({ symbol, onSelectNews, fontSize = "14" }) => {
           <Newspaper size={14} className="text-[#2962ff]" />
           <span>{t("watchlist.headlines")}</span>
         </div>
-        <div className="animate-pulse space-y-2 py-1">
+        <div className={`animate-pulse space-y-2 py-1 ${reducedMotion ? "motion-reduce:animate-none" : ""}`}>
           <div className="h-3 bg-[#2a2e39] rounded w-3/4" />
           <div className="h-3 bg-[#2a2e39] rounded w-full" />
         </div>

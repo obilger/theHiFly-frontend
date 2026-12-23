@@ -1,3 +1,4 @@
+import { openExternalUrl } from "@/lib/nativeBridge";
 import React, { useState, useId } from "react";
 import { Newspaper, RefreshCw, ExternalLink, Settings2, Check, Search, AlertCircle } from "lucide-react";
 import { useNews } from "@/hooks/useNews";
@@ -67,7 +68,7 @@ const NewsCard = ({ item, onSelectNews }) => {
     if (onSelectNews) {
       onSelectNews(item);
     } else if (item.link) {
-      window.open(item.link, "_blank", "noopener,noreferrer");
+      void openExternalUrl(item.link);
     }
   };
 

@@ -2,6 +2,14 @@
 // API endpoints for health checks and monitoring
 
 const os = require('os');
+const { isIP } = require('node:net');
+
+function isLoopback(address) {
+  if (typeof address !== 'string') return false;
+  if (address === '::1') return true;
+  const ipv4 = address.startsWith('::ffff:') ? address.slice(7) : address;
+  return isIP(ipv4) === 4 && ipv4.startsWith('127.');
+}
 
 const SERVER_START_TIME = Date.now();
 
@@ -24,9 +32,29 @@ function setupHealthEndpoints(devServer, healthPlugin) {
   console.log('[Health Check] Setting up health endpoints...');
 
   // ====================================================================
-  // GET /health - Detailed health status (JSON)
+  // GET /health - Minimal health status (JSON)
   // ====================================================================
-  devServer.app.get("/health", (req, res) => {
+  function localDetails(handler) {
+    return (req, res) => {
+      // Only a private listener and its actual peer may access diagnostics.
+      // Express req.ip and forwarding headers are intentionally not used.
+      if (!isLoopback(devServer.options?.host) ||
+          !isLoopback(req.socket?.localAddress) ||
+          !isLoopback(req.socket?.remoteAddress)) {
+        return res.status(404).send('Not found');
+      }
+      res.set('Cache-Control', 'no-store');
+      return handler(req, res);
+    };
+  }
+
+  devServer.app.get("/health", (_req, res) => {
+    const { isHealthy } = healthPlugin.getSimpleStatus();
+    return res.status(isHealthy ? 200 : 503)
+      .json({ status: isHealthy ? 'healthy' : 'unhealthy' });
+  });
+
+  devServer.app.get("/health/details", localDetails((_req, res) => {
     const webpackStatus = healthPlugin.getStatus();
     const uptime = Date.now() - SERVER_START_TIME;
     const memUsage = process.memoryUsage();
@@ -77,7 +105,7 @@ function setupHealthEndpoints(devServer, healthPlugin) {
       },
       environment: process.env.NODE_ENV || 'development',
     });
-  });
+  }));
 
   // ====================================================================
   // GET /health/simple - Simple text response (OK/COMPILING/ERROR)
@@ -131,7 +159,7 @@ function setupHealthEndpoints(devServer, healthPlugin) {
   // ====================================================================
   // GET /health/errors - Get current errors and warnings
   // ====================================================================
-  devServer.app.get("/health/errors", (req, res) => {
+  devServer.app.get("/health/errors", localDetails((_req, res) => {
     const webpackStatus = healthPlugin.getStatus();
 
     res.json({
@@ -141,12 +169,12 @@ function setupHealthEndpoints(devServer, healthPlugin) {
       warnings: webpackStatus.warnings,
       state: webpackStatus.state,
     });
-  });
+  }));
 
   // ====================================================================
   // GET /health/stats - Compilation statistics
   // ====================================================================
-  devServer.app.get("/health/stats", (req, res) => {
+  devServer.app.get("/health/stats", localDetails((_req, res) => {
     const webpackStatus = healthPlugin.getStatus();
     const uptime = Date.now() - SERVER_START_TIME;
 
@@ -163,10 +191,11 @@ function setupHealthEndpoints(devServer, healthPlugin) {
         : null,
       serverUptime: formatDuration(uptime),
     });
-  });
+  }));
 
   console.log('[Health Check] ✓ Health endpoints ready:');
-  console.log('  • GET /health         - Detailed status');
+  console.log('  • GET /health         - Minimal status');
+  console.log('  • GET /health/details - Local details');
   console.log('  • GET /health/simple  - Simple OK/ERROR');
   console.log('  • GET /health/ready   - Readiness check');
   console.log('  • GET /health/live    - Liveness check');

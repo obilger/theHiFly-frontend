@@ -10,7 +10,9 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 // Mock Sheet components to render inline during tests
 jest.mock("@/components/ui/sheet", () => ({
   Sheet: ({ children, open }) => (open ? <div data-testid="mock-sheet">{children}</div> : null),
-  SheetContent: ({ children, "data-testid": tid }) => <div data-testid={tid}>{children}</div>,
+  SheetContent: ({ children, "data-testid": tid, "data-native-mobile-sheet": native, "data-native-mobile-theme": theme }) => (
+    <div data-testid={tid} data-native-mobile-sheet={native} data-native-mobile-theme={theme}>{children}</div>
+  ),
   SheetHeader: ({ children }) => <header>{children}</header>,
   SheetTitle: ({ children }) => <h3>{children}</h3>,
 }));
@@ -80,6 +82,24 @@ describe("MobileNewsSheet Component", () => {
     expect(sheet.textContent).toContain("Bitcoin traded higher today");
     expect(sheet.textContent).toContain("BTC-USD");
     expect(sheet.textContent).toContain("ETH-USD");
+  });
+
+  test("scopes native sheet styling to the app even when portaled", () => {
+    const renderSheet = (nativeAppearance) => {
+      act(() => {
+        root.render(
+          <LanguageProvider>
+            <MobileNewsSheet item={mockItem} open onOpenChange={() => {}} nativeAppearance={nativeAppearance} theme="light" />
+          </LanguageProvider>
+        );
+      });
+      return container.querySelector('[data-testid="mobile-news-sheet"]');
+    };
+
+    const app = renderSheet(true);
+    expect(app.getAttribute("data-native-mobile-sheet")).toBe("true");
+    expect(app.getAttribute("data-native-mobile-theme")).toBe("light");
+    expect(renderSheet(false).hasAttribute("data-native-mobile-sheet")).toBe(false);
   });
 
   test("clicking a related symbol invokes onSelectSymbol and closes sheet", () => {

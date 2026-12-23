@@ -1,7 +1,9 @@
+import { ListNameDialog } from "./ListNameDialog";
 import { useTranslation } from "@/i18n/LanguageContext";
 import { useState, useRef, useEffect } from "react";
-import { ChevronDown, ChevronRight, FolderPlus, FolderOutput, ListPlus, Pencil, Plus, Search, Trash2, Bell } from "lucide-react";
+import { ArrowDown, ChevronDown, ChevronRight, FolderPlus, FolderOutput, ListPlus, Pencil, Plus, Search, Trash2, Bell } from "lucide-react";
 import { WatchlistSwitcher } from "./WatchlistSwitcher";
+import { useWatchlistPullToRefresh } from "./useWatchlistPullToRefresh";
 import { displaySymbol, fmtChange, fmtPct, fmtPrice } from "@/lib/format";
 import { C } from "@/lib/chartTheme";
 import { isNativeMobileApp, triggerNativeHaptic } from "@/lib/nativeBridge";
@@ -16,6 +18,33 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+
+function PullRefreshContent({ enabled, contentRef, indicatorRef, refresh, refreshing, t, children }) {
+  if (!enabled) return children;
+  return (
+    <div className="relative">
+      <button type="button" className="sr-only focus:not-sr-only" onClick={refresh} disabled={refreshing}>
+        {t("watchlist.refreshAction")}
+      </button>
+      <span role="status" className="sr-only">{refreshing ? t("watchlist.refreshing") : ""}</span>
+      <div
+        ref={indicatorRef}
+        aria-hidden="true"
+        data-testid="watchlist-pull-hint"
+        className="group pointer-events-none absolute inset-x-0 top-0 h-0 overflow-hidden"
+      >
+        <div className="flex min-h-8 items-center justify-center gap-2 px-3 text-center text-xs text-muted-foreground">
+          <ArrowDown size={16} className="shrink-0 group-data-[armed=true]:rotate-180" />
+          <span className="group-data-[armed=true]:hidden">{t("watchlist.pullToRefreshHint")}</span>
+          <span className="hidden group-data-[armed=true]:inline">{t("watchlist.releaseToRefreshHint")}</span>
+        </div>
+      </div>
+      <div ref={contentRef} className="transition-transform duration-200 motion-reduce:transition-none">
+        {children}
+      </div>
+    </div>
+  );
+}
 
 const FONT_SIZE_MAP = {
   "10": { rowText: "text-[10px]", headerText: "text-[9px]", rowHeight: "h-[21px]" },
@@ -60,6 +89,7 @@ const Row = ({
   gridColsStyle,
   fontSize = "11",
 }) => {
+  const current = active && !isMobile && !isNativeMobileApp();
   const regUp = (quote?.changePercent ?? 0) >= 0;
   const regColor = quote?.changePercent == null ? "#787b86" : regUp ? C.up : C.down;
   const isStockOrEtf = quote?.type === "EQUITY" || quote?.type === "ETF";
@@ -259,6 +289,7 @@ const Row = ({
         <div
           role="button"
           tabIndex={0}
+          aria-current={current || undefined}
           draggable={!isMobile}
           data-testid={`watchlist-row-${symbol}`}
           onClick={handleClick}
@@ -323,7 +354,7 @@ const Row = ({
           <div
             className={`relative z-10 grid items-center px-2 border-l-2 transition-transform ${isMobile ? "" : "h-full"} ${
               swipeActiveRef.current ? "duration-0" : "duration-300"
-            } bg-background border-transparent` }
+            } ${current ? "bg-primary/10 border-primary" : "bg-background border-transparent"}` }
             style={{
               gridTemplateColumns: gridColsStyle,
               transform: isMobile ? `translateX(-${swipeOffset}px)` : undefined,
@@ -378,7 +409,7 @@ const Row = ({
                   {quote && hasExt ? fmtPct(extSessionPct) : ""}
                 </span>
               )}
-              <button type="button" data-testid={`watchlist-remove-${symbol}`} title={t("watchlist.remove")} aria-label={t("watchlist.remove")} onClick={(e) => { e.stopPropagation(); onRemove(symbol); }} className="opacity-0 group-hover:opacity-100 text-[#787b86] hover:text-[#f23645] grid place-items-center justify-self-end">
+              <button type="button" data-testid={`watchlist-remove-${symbol}`} title={t("watchlist.remove")} aria-label={t("watchlist.remove")} onClick={(e) => { e.stopPropagation(); onRemove(symbol); }} className={`opacity-0 group-hover:opacity-100 text-[#787b86] hover:text-[#f23645] grid place-items-center justify-self-end ${!isNativeMobileApp() ? "focus-visible:opacity-100 focus-visible:outline focus-visible:outline-ring" : ""}`}>
                 <Trash2 size={14} />
               </button>
             </>
@@ -511,6 +542,9 @@ const Section = ({
 }) => {
   const { t } = useTranslation();
   const [open, setOpen] = useState(true);
+  const accessibleDesktop = !isMobile && !isNativeMobileApp();
+  const [renaming, setRenaming] = useState(false);
+  const renameSection = () => { if (onRenameSection) setRenaming(true); };
   const sectionLongPressTimerRef = useRef(null);
   const sectionTouchStartRef = useRef({ x: 0, y: 0 });
   const sectionLongPressTriggeredRef = useRef(false);
@@ -590,22 +624,24 @@ const Section = ({
                 e.stopPropagation();
                 dnd.setOver({ sectionHeader: section.title, section: section.title, index: null });
               }}
-              className="flex items-center gap-1 flex-1 min-w-0 text-left outline-none"
+              className={`flex items-center gap-1 flex-1 min-w-0 text-left outline-none ${accessibleDesktop ? "web-section-label rounded focus-visible:outline focus-visible:outline-ring" : ""}`}
+              aria-expanded={accessibleDesktop ? open : undefined}
+              style={accessibleDesktop ? { "--section-label-size": `${Number.parseInt(fontStyle.headerText.match(/\d+/)?.[0] || "10", 10)}px` } : undefined}
               data-testid={`watchlist-section-toggle-${section.title}`}
             >
               {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-              <span className="truncate">{section.title}</span>
-              <span className="ml-auto font-normal mr-1">{section.symbols.length}</span>
+              <span className="truncate" onDoubleClick={accessibleDesktop ? renameSection : undefined}>{section.title}</span>
             </button>
             <button
               type="button"
               title={t("watchlist.deleteSection")}
+              aria-label={accessibleDesktop ? t("watchlist.deleteSection") : undefined}
               data-testid={`watchlist-delete-section-${section.title}`}
               onClick={(e) => {
                 e.stopPropagation();
                 onDeleteSection(section.title);
               }}
-              className="opacity-0 group-hover:opacity-100 text-[#787b86] hover:text-[#f23645] grid place-items-center p-0.5 rounded"
+              className={`opacity-0 group-hover:opacity-100 text-[#787b86] hover:text-[#f23645] grid place-items-center p-0.5 rounded ${accessibleDesktop ? "focus-visible:opacity-100 focus-visible:outline focus-visible:outline-ring" : ""}`}
             >
               <Trash2 size={12} />
             </button>
@@ -630,7 +666,7 @@ const Section = ({
             <Plus size={14} className="mr-2" /> {t("watchlist.addSymbol")}
           </ContextMenuItem>
           <ContextMenuItem
-            onClick={() => {
+            onClick={accessibleDesktop ? renameSection : () => {
               const newTitle = prompt(t("watchlist.renameSection"), section.title);
               if (newTitle && newTitle.trim() && onRenameSection) {
                 onRenameSection(section.title, newTitle.trim());
@@ -651,6 +687,15 @@ const Section = ({
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
+      {accessibleDesktop && renaming && (
+        <ListNameDialog
+          open
+          mode="renameSection"
+          sectionTitle={section.title}
+          onOpenChange={setRenaming}
+          onSubmit={(title) => onRenameSection(section.title, title)}
+        />
+      )}
       {open &&
         section.symbols.map((s, i) => (
           <Row
@@ -699,6 +744,8 @@ export const Watchlist = ({
   allLists = [],
   fontSize = "11",
   hideSwitcher = false,
+  desktopWeb = false,
+  onRefresh,
 }) => {
   const { t } = useTranslation();
   const showExtHours = !isMobile && sections.some((section) =>
@@ -716,6 +763,11 @@ export const Watchlist = ({
     if (target == null) setMobileSubMenu(null);
   };
   const [dragging, setDragging] = useState(null);
+  const canPullToRefresh = isMobile && Boolean(onRefresh);
+  const { scrollRef, contentRef, indicatorRef, refresh, refreshing } = useWatchlistPullToRefresh(
+    canPullToRefresh ? onRefresh : undefined,
+    Boolean(dragging || mobileActionTarget || mobileSectionActionTarget)
+  );
   const [over, setOver] = useState(null);
   const [colWidths, setColWidths] = useState(() => {
     try {
@@ -866,14 +918,16 @@ export const Watchlist = ({
         <WatchlistSwitcher
           {...lists}
           hideSelector={hideSwitcher}
+          onAddSymbol={() => onAdd()}
           isMobile={isMobile}
+          desktopWeb={desktopWeb}
           dragging={dragging}
           onDropToList={(listId) => {
             if (dragging) onMoveToList(dragging, listId);
             dnd.end();
           }}
         />
-        {!hideSwitcher && <button
+        {!desktopWeb && !hideSwitcher && <button
           type="button"
           data-testid="watchlist-add-button"
           title={t("watchlist.addSymbol")}
@@ -890,7 +944,7 @@ export const Watchlist = ({
       >
         <div className="relative flex items-center justify-between min-w-0 pr-1 h-full">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span>Symbol</span>
+            <span>{t("watchlist.symbol")}</span>
           </div>
           <div
             onMouseDown={handleResizeMouseDown("symbol", "last")}
@@ -900,7 +954,7 @@ export const Watchlist = ({
         </div>
 
         <div className="relative flex items-center justify-end min-w-0 px-1 h-full">
-          <span className="text-right truncate">Last</span>
+          <span className="text-right truncate">{t("watchlist.last")}</span>
           <div
             onMouseDown={handleResizeMouseDown("last", "chg")}
             className="absolute right-0 top-0 bottom-0 w-2.5 cursor-col-resize hover:bg-[#2962ff]/50 z-10 opacity-0 hover:opacity-100 transition-opacity"
@@ -909,7 +963,7 @@ export const Watchlist = ({
         </div>
 
         <div className="relative flex items-center justify-end min-w-0 px-1 h-full">
-          <span className="text-right truncate">Chg</span>
+          <span className="text-right truncate">{t("watchlist.chg")}</span>
           <div
             onMouseDown={handleResizeMouseDown("chg", "chgPct")}
             className="absolute right-0 top-0 bottom-0 w-2.5 cursor-col-resize hover:bg-[#2962ff]/50 z-10 opacity-0 hover:opacity-100 transition-opacity"
@@ -918,8 +972,8 @@ export const Watchlist = ({
         </div>
 
         <div className="relative flex flex-col items-end justify-center min-w-0 px-1 h-full leading-tight">
-          <span className="text-right truncate">Chg %</span>
-          {isMobile && <span className="text-[9px]">Ext %</span>}
+          <span className="text-right truncate">{t("watchlist.chgPct")}</span>
+          {isMobile && <span className="text-[9px]">{t("watchlist.extPct")}</span>}
           {showExtHours && !isMobile && (
             <div
               onMouseDown={handleResizeMouseDown("chgPct", "extPct")}
@@ -931,7 +985,7 @@ export const Watchlist = ({
 
         {showExtHours && !isMobile && (
           <div className="flex items-center justify-end min-w-0 px-1 h-full">
-            <span className="text-right text-muted-foreground font-semibold truncate">Ext %</span>
+            <span className="text-right text-muted-foreground font-semibold truncate">{t("watchlist.extPct")}</span>
           </div>
         )}
         <span />
@@ -939,15 +993,25 @@ export const Watchlist = ({
       <ContextMenu>
         <ContextMenuTrigger disabled={isMobile} className="flex-1 flex flex-col min-h-0">
           <div
-            className={`flex-1 min-h-0 basis-0 overflow-y-scroll ${isMobile ? "watchlist-no-scrollbar pt-[calc(108px+env(safe-area-inset-top,0px))] pb-3" : "tv-scroll"}`}
+            className={`flex-1 min-h-0 basis-0 overflow-y-scroll ${isMobile ? "watchlist-no-scrollbar pt-[calc(108px+env(safe-area-inset-top,0px))] pb-3" : "tv-scroll"} ${canPullToRefresh ? "overscroll-y-contain" : ""}`}
+            ref={scrollRef}
+            aria-busy={canPullToRefresh ? refreshing : undefined}
             data-testid="watchlist-container"
             onContextMenu={(e) => {
               if (isMobile) e.preventDefault();
             }}
           >
+            <PullRefreshContent
+              enabled={canPullToRefresh}
+              contentRef={contentRef}
+              indicatorRef={indicatorRef}
+              refresh={refresh}
+              refreshing={refreshing}
+              t={t}
+            >
             {!sections.some((s) => s.symbols.length) && (
-              <div className="p-6 text-center text-[12px] text-[#787b86]" data-testid="watchlist-empty">
-                Empty list. Click + to add a symbol.
+              <div className={`p-6 text-center text-[12px] ${desktopWeb ? "text-muted-foreground" : "text-[#787b86]"}`} data-testid="watchlist-empty">
+                {t("watchlist.emptySearchPlus")}
               </div>
             )}
             {sections.map((sec, secIdx) => (
@@ -1004,6 +1068,7 @@ export const Watchlist = ({
                 </div>
               )
             ))}
+            </PullRefreshContent>
           </div>
         </ContextMenuTrigger>
         <ContextMenuContent className="w-48 bg-[#1e222d] border-[#2a2e39] text-[#d1d4dc] text-[13px]" data-testid="watchlist-main-context-menu">

@@ -140,6 +140,13 @@ body.vela-desktop-chart-ui .vela-ui-layer[id^="menu:"][id$=":popper"] {
   pointer-events: none !important;
 }
 
+/* Vela 0.8.3 has no dedicated bottom-bar session visibility option. Its
+ * metadata refresh writes inline display, so scope this override to our chart
+ * host and keep range, timezone and Settings controls available (SR #514). */
+.thehifly-vela-workspace .vela-widget-bottombar .vela-bb-session {
+  display: none !important;
+}
+
 /* Vela Workspace Dropdown & Popover Menu Fixes. */
 .vela-menu,
 .vela-popover,
@@ -258,4 +265,98 @@ label,
    apply 16px to its labels, controls, and action text as well. */
 .vela-ui-layer * {
   font-size: 16px !important;
+}
+
+/* Web chart surfaces only; keep the shared user font and touch inputs unchanged. */
+.web-symbol-search .text-muted-foreground {
+  color: hsl(var(--foreground) / 0.78);
+}
+.web-audit-control,
+.web-pine-panel .web-pine-secondary {
+  font-size: 0.875rem !important;
+}
+
+.web-paywall {
+  --paywall-surface: hsl(var(--card));
+  --paywall-inset: hsl(var(--muted));
+  --paywall-line: hsl(var(--border));
+  --paywall-line-hover: hsl(var(--ring));
+  --paywall-quiet: hsl(var(--foreground) / 0.76);
+  --paywall-secondary: hsl(var(--foreground) / 0.87);
+  --paywall-strong: hsl(var(--foreground));
+}
+
+.web-paywall :is(button, a):focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+.web-pine-panel {
+  --pine-surface: hsl(var(--card));
+  --pine-inset: hsl(var(--background));
+  --pine-line: hsl(var(--border));
+  --pine-hover: hsl(var(--muted));
+  --pine-text: hsl(var(--foreground) / 0.9);
+  --pine-quiet: hsl(var(--foreground) / 0.75);
+  --pine-strong: hsl(var(--foreground));
+}
+.web-pine-tabs button {
+  font-size: 0.875rem !important;
+  border-bottom: 2px solid transparent;
+}
+.web-pine-tabs button[aria-pressed="true"] {
+  color: var(--pine-strong);
+  background: var(--pine-hover);
+  border-bottom-color: hsl(var(--ring));
+}
+.web-pine-panel :is(button, textarea, input):focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: -2px;
+}
+
+.web-chart-auth .web-auth-label {
+  font-size: 0.875rem !important;
+}
+.web-chart-auth input:focus-visible,
+.web-chart-auth button:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: -2px;
+}
+
+
+button.web-section-label {
+  font-size: var(--section-label-size) !important;
+}
+.web-rail-control[aria-pressed="true"]::before {
+  content: "";
+  position: absolute;
+  inset-block: 0.375rem;
+  inset-inline-start: 0;
+  width: 2px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+/* Web account settings share a sheet with native clients. */
+.web-account h3 { @apply sr-only; }
+.web-account :is(button, select, input) { min-height: 40px; }
+.web-account :is(button, select, input):focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+.web-account select { width: 7rem; max-width: 50%; }
+.web-account .justify-between { flex-wrap: wrap; row-gap: 0.75rem; }
+.web-account .justify-between:has(> select) { flex-wrap: nowrap; gap: 0.5rem; }
+.web-account .justify-between:has(> select) > div { font-size: 0.875rem; }
+.web-account .flex { min-width: 0; }
+.web-account .truncate { white-space: normal; overflow-wrap: anywhere; }
+.web-account [data-testid="mobile-user-status-pro"] {
+  background: hsl(var(--card));
+  border-color: hsl(var(--border));
+  padding: 0.75rem;
+  gap: 0.5rem;
+}
+.web-account [data-testid="billing-management"] :is(button, a) {
+  color: hsl(var(--foreground));
+  font-size: 0.875rem;
 }

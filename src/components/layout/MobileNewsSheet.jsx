@@ -1,3 +1,4 @@
+import { safeArticleUrl } from "@/lib/safeArticleUrl";
 import React from "react";
 import {
   ExternalLink,
@@ -40,18 +41,19 @@ function formatTimeAgo(dateStr, t) {
   }
 }
 
-export const MobileNewsSheet = ({ item, open, onOpenChange, onSelectSymbol, fontSize = "14" }) => {
+export const MobileNewsSheet = ({ item, open, onOpenChange, onSelectSymbol, fontSize = "14", nativeAppearance = false, theme }) => {
   const { t } = useTranslation();
 
   if (!item) return null;
 
+  const articleUrl = safeArticleUrl(item.link);
   const handleOpenExternal = () => {
-    if (item.link) {
+    if (articleUrl) {
       // Close sheet immediately so returning from external browser leaves user on news list
       if (onOpenChange) {
         onOpenChange(false);
       }
-      openExternalUrl(item.link);
+      void openExternalUrl(articleUrl);
     }
   };
 
@@ -62,7 +64,7 @@ export const MobileNewsSheet = ({ item, open, onOpenChange, onSelectSymbol, font
     }
   };
 
-  const hasLink = Boolean(item.link);
+  const hasLink = Boolean(articleUrl);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -70,11 +72,13 @@ export const MobileNewsSheet = ({ item, open, onOpenChange, onSelectSymbol, font
         side="bottom"
         className="max-h-[85vh] p-0 flex flex-col bg-card border-t border-border rounded-t-2xl overflow-hidden shadow-2xl"
         data-testid="mobile-news-sheet"
+        data-native-mobile-sheet={nativeAppearance ? "true" : undefined}
+        data-native-mobile-theme={nativeAppearance ? theme : undefined}
         data-font-scale
         style={{ fontSize: `${fontSize}px`, "--font-scale": Number(fontSize) / 14 }}
       >
         {/* Header */}
-        <SheetHeader className="px-4 py-3 border-b border-border shrink-0 text-left bg-muted/20">
+        <SheetHeader data-mobile-news-header className="px-4 py-3 border-b border-border shrink-0 text-left bg-muted/20">
           <div className="flex items-center gap-2 pr-6">
             <div className="w-8 h-8 rounded-lg bg-[#2962ff]/10 text-[#2962ff] grid place-items-center shrink-0">
               <Newspaper size={18} />
@@ -98,7 +102,7 @@ export const MobileNewsSheet = ({ item, open, onOpenChange, onSelectSymbol, font
         {/* Scrollable Content Body */}
         <div className="flex-1 min-h-0 flex flex-col overflow-y-auto tv-scroll p-4 gap-3.5 bg-background">
           {/* Article Title */}
-          <h2 className="text-base font-bold text-foreground leading-snug">
+          <h2 data-mobile-news-title className="text-base font-bold text-foreground leading-snug">
             {item.title}
           </h2>
 
@@ -124,14 +128,14 @@ export const MobileNewsSheet = ({ item, open, onOpenChange, onSelectSymbol, font
 
           {/* Summary / Lead Paragraph */}
           {item.summary && (
-            <div className="p-3.5 rounded-lg bg-muted/30 border border-border/50 text-xs text-muted-foreground leading-relaxed whitespace-pre-line">
+            <div data-mobile-news-summary className="p-3.5 rounded-lg bg-muted/30 border border-border/50 text-xs text-muted-foreground leading-relaxed whitespace-pre-line">
               {item.summary}
             </div>
           )}
         </div>
 
         {/* Footer Action Bar */}
-        <div className="p-3 border-t border-border bg-card shrink-0 flex items-center gap-2">
+        <div data-mobile-news-footer className="p-3 border-t border-border bg-card shrink-0 flex items-center gap-2">
           {hasLink ? (
             <button
               type="button"

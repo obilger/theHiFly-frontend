@@ -10,17 +10,21 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useTranslation } from "@/i18n/LanguageContext";
 
-export function DeleteWorkspaceDialog({ open, onOpenChange, workspace, isActive, onConfirm }) {
+export function DeleteWorkspaceDialog({ open, onOpenChange, workspace, isActive, onConfirm, restoreFocus }) {
   const { t } = useTranslation();
 
   if (!workspace) return null;
 
-  const desc = t("workspaces.deleteConfirmDesc", { name: workspace.name || "Workspace" });
+  const desc = t("workspaces.deleteConfirmDesc", { name: workspace.name || (restoreFocus ? t("workspaces.defaultName") : "Workspace") });
   const activeWarning = isActive ? ` ${t("workspaces.deleteActiveWarning")}` : "";
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent className="sm:max-w-md bg-card border-border text-foreground" data-testid="delete-workspace-dialog">
+      <AlertDialogContent
+        className={`sm:max-w-md bg-card border-border text-foreground ${restoreFocus ? "w-[calc(100%-24px)] max-h-[calc(100dvh-24px)] overflow-y-auto break-words motion-reduce:!animate-none" : ""}`}
+        onCloseAutoFocus={restoreFocus ? (event) => { event.preventDefault(); restoreFocus(); } : undefined}
+        data-testid="delete-workspace-dialog"
+      >
         <AlertDialogHeader>
           <AlertDialogTitle className="text-base font-semibold text-destructive">
             {t("workspaces.deleteConfirmTitle")}
@@ -56,3 +60,4 @@ export function DeleteWorkspaceDialog({ open, onOpenChange, workspace, isActive,
     </AlertDialog>
   );
 }
+

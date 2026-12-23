@@ -69,13 +69,13 @@ function App() {
     <BrowserRouter>
       <LanguageProvider>
         <AuthProvider>
-          <AppRouter />
           <Toaster
             theme="dark"
             position="bottom-center"
             style={{ zIndex: 99999 }}
             toastOptions={{ style: { background: "#1e222d", border: "1px solid #2a2e39", color: "#d1d4dc" } }}
           />
+          <AppRouter />
         </AuthProvider>
       </LanguageProvider>
     </BrowserRouter>

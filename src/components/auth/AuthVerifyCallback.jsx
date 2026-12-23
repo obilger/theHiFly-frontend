@@ -29,33 +29,12 @@ export const AuthVerifyCallback = () => {
         maxRedirects: 0,
         validateStatus: (status) => status >= 200 && status < 400,
       })
-      .then((res) => {
-        const status = res.data?.status;
-        if (status === "ok") {
-          navigate("/chart?verified=1", { replace: true });
-        } else if (status === "expired") {
-          navigate("/chart?verified=expired", { replace: true });
-        } else if (status === "invalid") {
-          navigate("/chart?verified=invalid", { replace: true });
-        } else {
-          const loc = res.headers?.location || "";
-          if (loc.includes("verified=")) {
-            const match = loc.match(/verified=([a-zA-Z0-9]+)/);
-            navigate(`/chart?verified=${match ? match[1] : "1"}`, { replace: true });
-          } else {
-            navigate("/chart?verified=1", { replace: true });
-          }
-        }
+      .then(({ data }) => {
+        const status = data?.status;
+        const result = status === "ok" ? "1" : status === "expired" ? "expired" : "invalid";
+        navigate(`/chart?verified=${result}`, { replace: true });
       })
-      .catch((err) => {
-        const loc = err?.response?.headers?.location || "";
-        if (loc.includes("verified=")) {
-          const match = loc.match(/verified=([a-zA-Z0-9]+)/);
-          navigate(`/chart?verified=${match ? match[1] : "invalid"}`, { replace: true });
-        } else {
-          navigate("/chart?verified=invalid", { replace: true });
-        }
-      });
+      .catch(() => navigate("/chart?verified=invalid", { replace: true }));
   }, [location, navigate]);
 
   return (

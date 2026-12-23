@@ -2,12 +2,10 @@ import { ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useTranslation } from "@/i18n/LanguageContext";
 
-export const WatchlistSwitcher = ({ lists, active, onSelect, onCreate, onRename, onDelete, dragging, onDropToList, compact = false, hideSelector = false, isMobile = false }) => {
+export const WatchlistSwitcher = ({ lists, active, onSelect, onAddSymbol, onCreate, onRename, onDelete, dragging, onDropToList, compact = false, hideSelector = false, isMobile = false, desktopWeb = false }) => {
   const { t } = useTranslation();
 
-  return (
-    <div data-testid="watchlist-switcher">
-      {!hideSelector && <div className={`h-[38px] flex items-center px-2 ${isMobile ? "w-fit max-w-full border-0" : "border-b border-border"}`}>
+  const selector = !hideSelector && <div className={`h-[38px] flex items-center px-2 ${isMobile ? "w-fit max-w-full border-0" : "border-b border-border"}`}>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button type="button" data-testid="watchlist-menu-button" className="w-fit max-w-full flex items-center gap-2 h-8 px-1.5 rounded hover:bg-accent transition-colors min-w-0 border-0">
@@ -47,8 +45,11 @@ export const WatchlistSwitcher = ({ lists, active, onSelect, onCreate, onRename,
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-      </div>}
-      {!compact && <div className={`flex items-center gap-2 px-3 h-[44px] ${isMobile ? "relative z-50 w-full max-w-full bg-card/55 backdrop-blur-xl border-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" : "border-b border-border overflow-x-auto tv-scroll"}`} style={isMobile ? { scrollbarWidth: "none", msOverflowStyle: "none" } : undefined} data-testid="watchlist-shortcuts">
+        {desktopWeb && <button type="button" data-testid="watchlist-add-button" title={t("watchlist.addSymbol")} aria-label={t("watchlist.addSymbol")} onClick={onAddSymbol} className="ml-auto grid h-8 w-8 shrink-0 place-items-center rounded hover:bg-accent focus-visible:outline focus-visible:outline-ring">
+          <Plus size={16} aria-hidden="true" />
+        </button>}
+      </div>;
+  const shortcuts = !compact && <div className={`flex items-center gap-2 px-3 h-[44px] ${isMobile ? "relative z-50 w-full max-w-full bg-card/55 backdrop-blur-xl border-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" : "border-b border-border overflow-x-auto tv-scroll"}`} style={isMobile ? { scrollbarWidth: "none", msOverflowStyle: "none" } : undefined} data-testid="watchlist-shortcuts">
         {lists.map((l) => {
           const isActive = l.id === active.id;
           return (
@@ -56,8 +57,14 @@ export const WatchlistSwitcher = ({ lists, active, onSelect, onCreate, onRename,
               key={l.id}
               type="button"
               title={l.name}
+              aria-label={desktopWeb ? l.name : undefined}
+              aria-pressed={desktopWeb ? isActive : undefined}
               data-testid={`watchlist-shortcut-${l.id}`}
               onClick={() => onSelect(l.id)}
+              onDoubleClick={desktopWeb && !dragging ? () => {
+                if (!isActive) onSelect(l.id);
+                onRename?.();
+              } : undefined}
               onDragOver={(e) => {
                 if (dragging && !isActive) {
                   e.preventDefault();
@@ -71,13 +78,15 @@ export const WatchlistSwitcher = ({ lists, active, onSelect, onCreate, onRename,
                 e.currentTarget.classList.remove("ring-2", "ring-[#2962ff]", "scale-110");
                 if (!isActive) onDropToList(l.id);
               }}
-              className={`${isMobile ? "h-8 min-w-[58px] px-3 rounded-full bg-white dark:bg-card border-0 gap-2" : "w-8 h-8 rounded-full"} shrink-0 inline-flex items-center justify-center text-[13px] font-semibold transition-all whitespace-nowrap ${isMobile ? (isActive ? "text-foreground" : "text-muted-foreground") : ""} ${dragging && !isActive ? "animate-pulse" : ""}`}
+              className={`${isMobile ? "h-8 min-w-[58px] px-3 rounded-full bg-white dark:bg-card border-0 gap-2" : "w-8 h-8 rounded-full text-[13px]"} shrink-0 inline-flex items-center justify-center font-semibold ${isMobile ? "text-[13px]" : ""} transition-all whitespace-nowrap ${isMobile ? (isActive ? "text-foreground" : "text-muted-foreground") : ""} ${dragging && !isActive ? "animate-pulse" : ""} ${desktopWeb ? "relative focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring motion-reduce:animate-none motion-reduce:transition-none" : ""} ${desktopWeb && isActive ? "after:pointer-events-none after:absolute after:inset-x-2 after:bottom-0.5 after:h-0.5 after:rounded-sm after:bg-foreground" : ""}`}
               style={
                 isMobile
                   ? undefined
-                  : isActive
-                    ? { borderColor: l.color }
-                    : { background: "transparent", borderColor: l.color, color: l.color }
+                  : desktopWeb
+                    ? { color: l.color }
+                    : isActive
+                      ? { borderColor: l.color }
+                      : { background: "transparent", borderColor: l.color, color: l.color }
               }
             >
               {isMobile ? (
@@ -89,10 +98,14 @@ export const WatchlistSwitcher = ({ lists, active, onSelect, onCreate, onRename,
             </button>
           );
         })}
-        <button type="button" title={t("watchlist.createNewList")} data-testid="watchlist-shortcut-add" onClick={onCreate} className="w-7 h-7 rounded shrink-0 grid place-items-center text-foreground hover:bg-muted transition-colors">
+        {!desktopWeb && <button type="button" title={t("watchlist.createNewList")} data-testid="watchlist-shortcut-add" onClick={onCreate} className="w-7 h-7 rounded shrink-0 grid place-items-center text-foreground hover:bg-muted transition-colors">
           <Plus size={16} />
-        </button>
-      </div>}
+        </button>}
+      </div>;
+  return (
+    <div data-testid="watchlist-switcher">
+      {desktopWeb ? shortcuts : selector}
+      {desktopWeb ? selector : shortcuts}
     </div>
   );
 };

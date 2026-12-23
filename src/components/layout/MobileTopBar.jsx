@@ -14,6 +14,7 @@ export const MobileTopBar = ({
   onAddSymbol,
   currentWorkspaceName = "Default",
   onOpenWorkspaceMenu,
+  nativeAppearance = false,
 }) => {
   const { t } = useTranslation();
   const workspaceButtonRef = useRef(null);
@@ -43,7 +44,7 @@ export const MobileTopBar = ({
         ) : null}
       </div>
 
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center gap-1.5 shrink-0" data-mobile-header-actions>
         {activeTab === "watchlist" && (
           <button
             type="button"
@@ -69,12 +70,13 @@ export const MobileTopBar = ({
           type="button"
           onClick={onOpenProfile}
           data-testid="mobile-profile-button"
+          aria-current={nativeAppearance && activeTab === "profile" ? "page" : undefined}
           title={t("auth.profile")}
           aria-label={t("auth.profile")}
-          className={`h-8 ${activeTab === "watchlist" ? "ml-0.5" : ""} ${user ? "w-8 p-0 rounded-full ring-2 ring-[#2962ff]/40 shadow-[0_0_0_2px_rgba(41,98,255,0.18)]" : "px-2.5 rounded-md"} bg-[#2962ff] hover:bg-[#1e53e5] text-white text-[13px] font-bold flex items-center justify-center gap-1.5 shrink-0 transition-colors`}
+          className={`h-8 ${activeTab === "watchlist" ? "ml-0.5" : ""} ${user ? `w-8 p-0 rounded-full ${nativeAppearance ? "" : "ring-2 ring-[#2962ff]/40 shadow-[0_0_0_2px_rgba(41,98,255,0.18)]"}` : "px-2.5 rounded-md"} bg-[#2962ff] hover:bg-[#1e53e5] text-white text-[13px] font-bold flex items-center justify-center gap-1.5 shrink-0 transition-colors`}
         >
           {user ? (
-            <span data-testid="mobile-profile-initial" className="w-full h-full rounded-full !bg-[#2962ff] text-white flex items-center justify-center" style={{ backgroundColor: "#2962ff" }}>
+            <span data-testid="mobile-profile-initial" className={`w-full h-full rounded-full flex items-center justify-center ${nativeAppearance ? "" : "!bg-[#2962ff] text-white"}`} style={nativeAppearance ? undefined : { backgroundColor: "#2962ff" }}>
               {initial}
             </span>
           ) : (

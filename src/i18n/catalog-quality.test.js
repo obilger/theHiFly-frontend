@@ -1,13 +1,6 @@
 import { translations } from "./translations";
 
 const languages = ["en", "fr", "de", "es", "it"];
-const historical = ["de", "es", "it"].flatMap(lang => [
-  ...["subscription.expires", "subscription.savings"].map(key => lang + ":params:" + key),
-  ...["auth.pseudoLengthError", "auth.pseudoFormatError", "auth.pseudoTaken",
-    "auth.pseudoSave", "auth.pseudoCancel", "auth.pseudoEdit",
-    "workspaces.noWorkspaces", "workspaces.default", "workspaces.lastModified"]
-    .map(key => lang + ":extra:" + key),
-]).sort();
 
 function flatten(value, prefix = "", result = new Map()) {
   for (const [key, child] of Object.entries(value)) {
@@ -50,8 +43,8 @@ test("all supported catalogs exist and no unexpected locale is present", () => {
   expect(Object.keys(translations).sort()).toEqual([...languages].sort());
 });
 
-test("catalogs introduce no new defects and resolved exceptions are removed", () => {
-  expect(catalogIssues(translations)).toEqual(historical);
+test("all catalogs have matching keys and interpolation parameters", () => {
+  expect(catalogIssues(translations)).toEqual([]);
 });
 
 test("catalog checker detects missing, extra, empty and mismatched parameters", () => {

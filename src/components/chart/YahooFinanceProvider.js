@@ -1,4 +1,26 @@
 import { BACKEND_URL } from "@/lib/backendUrl";
+
+const CANDLES_TIMEOUT_MS = 20_000;
+const MINUTE_MS = 60_000;
+const BAR_DURATION_MS = {
+  "1m": MINUTE_MS,
+  "5m": 5 * MINUTE_MS,
+  "15m": 15 * MINUTE_MS,
+  "30m": 30 * MINUTE_MS,
+  "1h": 60 * MINUTE_MS,
+  "4h": 240 * MINUTE_MS,
+  "1D": 1440 * MINUTE_MS,
+  "1W": 7 * 1440 * MINUTE_MS,
+};
+
+const nextBarTime = (time, interval) => {
+  if (interval === "1M") {
+    const date = new Date(time);
+    return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+  }
+  return time + BAR_DURATION_MS[interval];
+};
+
 /**
  * Custom DataProvider for LuxAlgo Vela Workspace fetching data from Yahoo Finance via backend API.
  */
@@ -139,57 +161,65 @@ export class YahooFinanceProvider {
     return "1h";
   }
 
-  async getBars(ticker, timeframe) {
+  async getBars(ticker, timeframe, range = {}) {
+    const cleanTicker = ticker.replace(/^yahoo:/i, "");
+    const interval = this.mapTimeframe(timeframe);
+    const url = `${BACKEND_URL}/api/market/candles?symbol=${encodeURIComponent(cleanTicker)}&interval=${interval}`;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), CANDLES_TIMEOUT_MS);
     try {
-      const cleanTicker = ticker.replace(/^yahoo:/i, "");
-      const interval = this.mapTimeframe(timeframe);
-      const backendUrl = BACKEND_URL;
-      const url = `${backendUrl}/api/market/candles?symbol=${encodeURIComponent(cleanTicker)}&interval=${interval}`;
-      let candles = [];
-      const res = await fetch(url, {
+      const response = await fetch(url, {
         headers: { "X-Client-App": "thehifly-app" },
-      }).catch(() => null);
-      if (res && res.ok) {
-        const contentType = res.headers.get("content-type");
-        if (contentType && contentType.includes("application/json")) {
-          const data = await res.json();
-          candles = data.candles || [];
-        }
-      }
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) return [];
+      const data = await response.json();
+      if (!Array.isArray(data?.candles)) return [];
 
-      // Fallback synthetic candles if backend is unreachable, preventing undefined errors in Vela / PineTS
-      if (!candles.length) {
-        const now = Math.floor(Date.now() / 3600000) * 3600000;
-        let price = 65000;
-        for (let i = 100; i >= 0; i--) {
-          const t = now - i * 3600000;
-          const open = price;
-          const close = price + (Math.sin(i) * 50);
-          const high = Math.max(open, close) + 20;
-          const low = Math.min(open, close) - 20;
-          candles.push({ time: t, open, high, low, close, volume: 1000 + i * 10 });
-          price = close;
+      const byTime = new Map();
+      for (const candle of data.candles) {
+        if (!candle || ![candle.time, candle.open, candle.high, candle.low, candle.close].every(Number.isFinite)) {
+          continue;
         }
-      }
+        const time = candle.time < 1e11 ? candle.time * 1000 : candle.time;
+        const closeTime = nextBarTime(time, interval);
+        if (time <= 0 || !Number.isFinite(closeTime)) continue;
 
-      // Vela and PineTS expect bars sorted by open time with `time` and `openTime` in milliseconds
-      return candles.map((c) => {
-        if (!c) return null;
-        const timeMs = (c.time || 0) < 1e11 ? (c.time || 0) * 1000 : c.time;
-        return {
-          time: timeMs,
-          openTime: timeMs,
-          closeTime: timeMs + 3600000,
-          open: c.open ?? 0,
-          high: c.high ?? 0,
-          low: c.low ?? 0,
-          close: c.close ?? 0,
-          volume: c.volume ?? 0,
-        };
-      }).filter(Boolean);
-    } catch (err) {
-      console.error("YahooFinanceProvider error:", err);
+        byTime.set(time, {
+          time,
+          openTime: time,
+          closeTime,
+          open: candle.open,
+          high: candle.high,
+          low: candle.low,
+          close: candle.close,
+          volume: Number.isFinite(candle.volume) ? candle.volume : 0,
+        });
+      }
+      const bars = [...byTime.values()].sort((first, second) => first.time - second.time);
+      const last = bars[bars.length - 1];
+      const previous = bars[bars.length - 2];
+      // Yahoo can append a quote snapshot at a non-minute timestamp. It is not
+      // an OHLCV bar: sending it to Vela would make the actual candle for the
+      // same minute look older, so the live renderer would discard that candle.
+      if ((interval.endsWith("m") || interval.endsWith("h")) && previous &&
+          previous.time % MINUTE_MS === 0 && last.time % MINUTE_MS !== 0 &&
+          last.volume === 0 && last.open === last.high &&
+          last.open === last.low && last.open === last.close) {
+        bars.pop();
+      }
+      const inRange = bars.filter(({ time }) =>
+        (!Number.isFinite(range.from) || time >= range.from) &&
+        (!Number.isFinite(range.to) || time <= range.to)
+      );
+      return Number.isInteger(range.limit) && range.limit > 0 ? inRange.slice(-range.limit) : inRange;
+    } catch {
+      // Vela keeps the last confirmed series on live polls with no data. Fake
+      // bars can advance its latest timestamp and cause it to discard real ticks.
       return [];
+    } finally {
+      clearTimeout(timeout);
     }
   }
 

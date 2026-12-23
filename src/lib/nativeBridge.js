@@ -1,3 +1,4 @@
+import { safeArticleUrl } from "./safeArticleUrl";
 /**
  * Utility to communicate with the native mobile app container (Expo / React Native WebView).
  * Supports native RevenueCat In-App Purchases (StoreKit on iOS / Google Play Billing on Android).
@@ -229,7 +230,8 @@ export const openGoogleAuthSession = async (url, redirectUri) => {
   return { type: result.resultType || 'dismiss' };
 };
 
-export const openExternalUrl = async (url) => {
+export const openExternalUrl = async (value) => {
+  const url = safeArticleUrl(value);
   if (!url) return;
   if (isNativeMobileApp()) {
     try {

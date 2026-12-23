@@ -1,5 +1,5 @@
 import { BACKEND_URL } from "@/lib/backendUrl";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 
 const USER_API = `${BACKEND_URL}/api/user/watchlists`;
@@ -102,8 +102,9 @@ export const createGuestDefaultState = () => ({
 const userCacheKey = (userId) => `tv-clone-watchlists-user-v1:${userId}`;
 
 const isValidState = (value) =>
-  Boolean(value?.lists?.length) &&
-  value.lists.every((list) => list && Array.isArray(list.sections));
+  Array.isArray(value?.lists) && value.lists.length > 0 &&
+  value.lists.every((list) => list && Array.isArray(list.sections) &&
+    list.sections.every((section) => Array.isArray(section?.symbols)));
 
 const loadUserCache = (userId) => {
   try {
@@ -125,88 +126,165 @@ const saveUserCache = (userId, value) => {
 export const useWatchlist = (user, onRequireAuth) => {
   const userId = user?.user_id || null;
   const authResolved = user !== undefined;
-  const [state, setState] = useState(() => (
-    userId ? loadUserCache(userId) || defaultState(DEFAULT_WATCHLIST) : createGuestDefaultState()
-  ));
-  const syncedFor = useRef(null);
-  const [syncing, setSyncing] = useState(user === undefined || Boolean(userId));
+  const owner = useMemo(() => ({
+    initial: userId ? loadUserCache(userId) || defaultState(DEFAULT_WATCHLIST) : createGuestDefaultState(),
+    initialSyncing: !authResolved || Boolean(userId),
+  }), [authResolved, userId]);
+  const [snapshot, renderState] = useState(null);
+  const [syncSnapshot, renderSyncing] = useState(null);
+  const state = snapshot?.owner === owner ? snapshot.state : owner.initial;
+  const syncing = syncSnapshot?.owner === owner ? syncSnapshot.value : owner.initialSyncing;
+  const currentState = useRef(owner.initial);
+  const account = useRef(null);
+  const activeOwner = useRef(null);
+
+  useLayoutEffect(() => {
+    activeOwner.current = owner;
+    currentState.current = owner.initial;
+    renderState(null);
+    renderSyncing(null);
+    return () => { activeOwner.current = null; };
+  }, [owner]);
+
+  const applyState = useCallback((next) => {
+    if (activeOwner.current !== owner) return;
+    currentState.current = next;
+    renderState({ owner, state: next });
+  }, [owner]);
+
+  const setSyncing = useCallback((value) => {
+    if (activeOwner.current === owner) renderSyncing({ owner, value });
+  }, [owner]);
+
+  // Only edits enqueue saves. Loading a snapshot must never write it back.
+  const setState = useCallback((edit) => {
+    if (activeOwner.current !== owner || !authResolved) return;
+    if (userId && account.current?.owner !== owner) return;
+    const current = currentState.current;
+    const next = edit(current);
+    if (next === current) return;
+    if (account.current) account.current.revision += 1;
+    applyState(next);
+  }, [applyState, authResolved, owner, userId]);
 
   useEffect(() => {
-    if (user === undefined) {
+    if (!authResolved) {
       setSyncing(true);
       return undefined;
     }
-
     if (!userId) {
-      syncedFor.current = null;
-      setState(createGuestDefaultState());
+      applyState(createGuestDefaultState());
       setSyncing(false);
       return undefined;
     }
 
-    if (syncedFor.current === userId) return undefined;
-    let cancelled = false;
-    const cachedState = loadUserCache(userId);
-    const initialUserState = cachedState || defaultState(DEFAULT_WATCHLIST);
-    setState(initialUserState);
+    const initial = owner.initial;
+    const controller = new AbortController();
+    const scope = {
+      owner,
+      userId,
+      revision: 0,
+      savedRevision: 0,
+      writes: Promise.resolve(),
+      signal: controller.signal,
+      ready: false,
+      refresh: null,
+    };
+    account.current = scope;
+    applyState(initial);
     setSyncing(true);
 
     (async () => {
       try {
-        const { data } = await axios.get(USER_API);
-        if (cancelled) return;
-
+        const { data } = await axios.get(USER_API, { signal: controller.signal });
+        if (activeOwner.current !== owner || account.current !== scope || scope.revision !== 0) return;
         if (isValidState(data?.state)) {
-          const serverState = applyListPalette(data.state);
-          setState(serverState);
-          saveUserCache(userId, serverState);
+          const snapshot = applyListPalette(data.state);
+          applyState(snapshot);
+          saveUserCache(userId, snapshot);
         } else {
-          // A new account gets a clean default watchlist, never the guest's local data.
-          await axios.put(USER_API, { state: initialUserState });
-          saveUserCache(userId, initialUserState);
+          await axios.put(USER_API, { state: initial }, { signal: controller.signal });
+          if (activeOwner.current === owner && account.current === scope && scope.revision === 0) saveUserCache(userId, initial);
         }
       } catch (_) {
-        // Keep the account-scoped cache usable when the network is temporarily unavailable.
-        saveUserCache(userId, initialUserState);
-      }
-      if (!cancelled) {
-        syncedFor.current = userId;
-        setSyncing(false);
+        // Leave the cached list in place when the connection is unavailable.
+      } finally {
+        if (activeOwner.current === owner && account.current === scope) {
+          scope.ready = true;
+          setSyncing(false);
+        }
       }
     })();
 
     return () => {
-      cancelled = true;
+      account.current = null;
+      controller.abort();
+      scope.refresh?.abort();
     };
-  }, [authResolved, userId]);
+  }, [applyState, authResolved, owner, setSyncing, userId]);
 
   useEffect(() => {
-    if (!authResolved) return undefined;
-    if (!userId) {
-      // Guest watchlists are immutable defaults and must never read or write account-local storage.
-      return undefined;
-    }
-    if (syncedFor.current !== userId) return undefined;
-
+    const scope = account.current;
+    if (activeOwner.current !== owner || scope?.owner !== owner || scope?.userId !== userId || syncing || !scope?.ready || scope.revision === scope.savedRevision) return undefined;
+    const revision = scope.revision;
     saveUserCache(userId, state);
-    const t = setTimeout(() => axios.put(USER_API, { state }).catch(() => {}), 800);
+    const t = setTimeout(() => {
+      scope.writes = scope.writes.then(async () => {
+        if (activeOwner.current !== owner || account.current !== scope || scope.revision !== revision) return;
+        try {
+          await axios.put(USER_API, { state }, { signal: scope.signal, timeout: 10000 });
+          scope.savedRevision = revision;
+        } catch (_) {
+          // A manual read must not discard edits whose save did not succeed.
+        }
+      });
+    }, 800);
     return () => clearTimeout(t);
-  }, [state, authResolved, userId]);
+  }, [owner, state, syncing, userId]);
+
+  const refresh = useCallback(async () => {
+    const scope = account.current;
+    if (scope?.userId !== userId || !scope?.ready || scope.refresh) return null;
+    if (scope.revision !== scope.savedRevision) return false;
+
+    const revision = scope.revision;
+    const controller = new AbortController();
+    scope.refresh = controller;
+    try {
+      const { data } = await axios.get(USER_API, { signal: controller.signal, timeout: 10000 });
+      if (activeOwner.current !== owner || account.current !== scope || scope.revision !== revision) return null;
+      if (!isValidState(data?.state)) return false;
+
+      const snapshot = applyListPalette(data.state);
+      const selectedId = currentState.current.activeId;
+      snapshot.activeId = [selectedId, snapshot.activeId].find((id) =>
+        snapshot.lists.some((list) => list.id === id)
+      ) ?? snapshot.lists[0].id;
+      applyState(snapshot);
+      saveUserCache(userId, snapshot);
+      return true;
+    } catch (_) {
+      return activeOwner.current === owner && account.current === scope && scope.revision === revision ? false : null;
+    } finally {
+      scope.refresh = null;
+    }
+  }, [applyState, owner, userId]);
 
   const active = state.lists.find((l) => l.id === state.activeId) || state.lists[0];
   const allSymbols = useMemo(() => active.sections.flatMap((s) => s.symbols), [active]);
 
   const updateList = useCallback((id, fn) => {
     setState((st) => ({ ...st, lists: st.lists.map((l) => (l.id === id ? fn(l) : l)) }));
-  }, []);
+  }, [setState]);
 
   const checkAuth = useCallback(() => {
+    if (activeOwner.current !== owner) return false;
     if (!userId) {
       if (onRequireAuth) onRequireAuth("Please log in to your profile to modify watchlists.");
       return false;
     }
     return true;
-  }, [userId, onRequireAuth]);
+  }, [owner, userId, onRequireAuth]);
 
   const add = useCallback((symbol, targetSectionTitle, insertIndex) => {
     if (!checkAuth()) return;
@@ -391,7 +469,7 @@ export const useWatchlist = (user, onRequireAuth) => {
         }),
       };
     });
-  }, [checkAuth]);
+  }, [checkAuth, setState]);
 
   const moveToList = useCallback((symbol, targetId) => {
     if (!checkAuth()) return;
@@ -414,16 +492,16 @@ export const useWatchlist = (user, onRequireAuth) => {
         }),
       };
     });
-  }, [checkAuth]);
+  }, [checkAuth, setState]);
 
-  const setActive = useCallback((id) => setState((st) => ({ ...st, activeId: id })), []);
+  const setActive = useCallback((id) => setState((st) => (st.activeId === id ? st : { ...st, activeId: id })), [setState]);
 
   const createList = useCallback((name, color) => {
     if (!checkAuth()) return null;
     const list = { id: uid(), name: name.trim() || "Nouvelle liste", color: color || LIST_COLORS[4], sections: [] };
     setState((st) => ({ ...st, activeId: list.id, lists: [...st.lists, list] }));
     return list;
-  }, [checkAuth]);
+  }, [checkAuth, setState]);
 
   const renameList = useCallback((id, name, color) => {
     if (!checkAuth()) return;
@@ -437,7 +515,7 @@ export const useWatchlist = (user, onRequireAuth) => {
       const lists = st.lists.filter((l) => l.id !== id);
       return { activeId: st.activeId === id ? lists[0].id : st.activeId, lists };
     });
-  }, [checkAuth]);
+  }, [checkAuth, setState]);
 
   return {
     lists: state.lists,
@@ -458,5 +536,6 @@ export const useWatchlist = (user, onRequireAuth) => {
     renameList,
     deleteList,
     syncing,
+    refresh,
   };
 };

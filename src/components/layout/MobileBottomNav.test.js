@@ -20,6 +20,22 @@ describe("MobileBottomNav tab configuration & order", () => {
     ]);
   });
 
+  test("marks one current page only in the native design", () => {
+    function currentPages(nativeAppearance) {
+      const container = document.createElement("div");
+      container.innerHTML = ReactDOMServer.renderToStaticMarkup(
+        <LanguageProvider>
+          <MobileBottomNav activeTab="news" nativeAppearance={nativeAppearance} onSelectTab={() => {}} />
+        </LanguageProvider>
+      );
+      return [...container.querySelectorAll('button[aria-current="page"]')]
+        .map((button) => button.lastElementChild.textContent);
+    }
+
+    expect(currentPages(true)).toEqual(["News"]);
+    expect(currentPages(false)).toEqual([]);
+  });
+
   test("French translations have navWatchlist, navNews, and navCalendar appropriately localized", () => {
     expect(translations.fr.chart.navWatchlist).toBe("Watchlist");
     expect(translations.fr.chart.navChart).toBe("Graphique");

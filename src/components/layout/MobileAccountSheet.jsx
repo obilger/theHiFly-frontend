@@ -1,39 +1,21 @@
+import { ProfilePassword } from "../auth/ProfilePassword";
+import { formatSubscriptionDate } from "@/components/subscription/formatSubscriptionDate";
+import { BillingManagement } from "@/components/subscription/BillingManagement";
+import { isNativeMobileApp } from "@/lib/nativeBridge";
 import React, { useState, useEffect } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useAuth, formatApiError } from "@/hooks/useAuth";
-import { Sun, Moon, LogIn, LogOut, Zap, Edit2, Check, X, AlertCircle, Type } from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from "@/components/ui/dialog";
+import { Sun, Moon, LogIn, LogOut, Zap, Edit2, Check, X, Type } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/i18n/LanguageContext";
 import { toast } from "sonner";
 import { ProfileVersions } from "@/components/auth/ProfileVersions";
 
-const formatSubscriptionDate = (dateString) => {
-  if (!dateString) return "";
-  try {
-    const dt = new Date(dateString);
-    if (isNaN(dt.getTime())) return "";
-    const day = dt.getDate();
-    const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-    const month = months[dt.getMonth()];
-    const year = dt.getFullYear();
-    return `${day} ${month} ${year}`;
-  } catch {
-    return "";
-  }
-};
 
 const FONT_SIZE_OPTIONS = [
-  { value: "12", label: "Small" },
-  { value: "14", label: "Medium" },
-  { value: "16", label: "Large" },
+  { value: "12", label: "settings.fontSmall" },
+  { value: "14", label: "settings.fontMedium" },
+  { value: "16", label: "settings.fontLarge" },
 ];
 
 const LANGUAGE_OPTIONS = [
@@ -53,17 +35,12 @@ export const MobileAccountContent = ({
   subStatus,
   onOpenPaywall,
   onCheckStatus,
-  onCancelSubscription,
-  onReactivateSubscription,
 }) => {
   const { user, logout, updateProfile, checkAuth } = useAuth();
   const { t, lang, setLang } = useTranslation();
   const [isEditingPseudo, setIsEditingPseudo] = useState(false);
   const [pseudoVal, setPseudoVal] = useState("");
   const [isSavingPseudo, setIsSavingPseudo] = useState(false);
-  const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
-  const [isCanceling, setIsCanceling] = useState(false);
-  const [isReactivating, setIsReactivating] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -76,22 +53,8 @@ export const MobileAccountContent = ({
     }
   }, [user, checkAuth, onCheckStatus]);
 
-  const expDateFormatted = formatSubscriptionDate(subStatus?.subscription_expires_at);
+  const expDateFormatted = formatSubscriptionDate(subStatus?.subscription_expires_at, isNativeMobileApp() ? "en" : lang);
 
-  const handleConfirmCancel = async () => {
-    setIsCanceling(true);
-    try {
-      if (onCancelSubscription) {
-        await onCancelSubscription();
-      }
-      toast.success(t("subscription.unsubscribeSuccess", { date: expDateFormatted }));
-      setConfirmCancelOpen(false);
-    } catch (err) {
-      toast.error(err?.response?.data?.detail || "Error");
-    } finally {
-      setIsCanceling(false);
-    }
-  };
 
   const handleStartEditPseudo = () => {
     setPseudoVal(user?.alias || "");
@@ -122,7 +85,7 @@ export const MobileAccountContent = ({
         <h2 className="text-lg font-semibold text-foreground">{t("auth.profile")}</h2>
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-6">
+      <div className={isNativeMobileApp() ? "flex-1 min-h-0 overflow-y-auto p-4 space-y-6" : "web-account flex-1 min-h-0 overflow-y-auto p-4 space-y-3"}>
         {/* User Profile Info */}
         <div className="bg-muted/40 p-3 rounded-lg flex flex-col gap-3">
           <div className="flex items-center justify-between">
@@ -163,6 +126,8 @@ export const MobileAccountContent = ({
             )}
           </div>
 
+          <ProfilePassword key={user?.user_id || user?.email} />
+
           {/* Mobile Edit Pseudo Input */}
           {user && isEditingPseudo && (
             <div className="p-2.5 bg-background/80 rounded-md border border-border">
@@ -170,7 +135,7 @@ export const MobileAccountContent = ({
                 {t("auth.pseudo")}
               </label>
               <div className="flex items-center gap-1.5">
-                <input
+                <input aria-label={t("auth.pseudo")}
                   type="text"
                   value={pseudoVal}
                   onChange={(e) => setPseudoVal(e.target.value)}
@@ -198,7 +163,7 @@ export const MobileAccountContent = ({
                   onClick={() => setIsEditingPseudo(false)}
                   className="h-8 w-8 p-0"
                 >
-                  <X size={14} />
+                  <X aria-label={t("subscription.cancel")} size={14} />
                 </Button>
               </div>
             </div>
@@ -216,51 +181,16 @@ export const MobileAccountContent = ({
                   </div>
                   {subStatus.subscription_expires_at && (
                     <span className="text-[14px] text-muted-foreground" data-testid="mobile-pro-expiration">
-                      {subStatus.cancel_at_period_end
-                        ? t("subscription.subscriptionEnds", { date: expDateFormatted })
-                        : t("subscription.nextRenewal", { date: expDateFormatted })}
+                      {t("subscription.accessUntil", { date: expDateFormatted })}
                     </span>
                   )}
 
-                  {/* Mobile Cancel or Resume Button */}
-                  {!subStatus.has_legacy_access && !subStatus.is_admin && (
-                    <div className="pt-1.5 border-t border-[#089981]/20 flex items-center justify-between">
-                      {subStatus.cancel_at_period_end ? (
-                        <button
-                          type="button"
-                          disabled={isReactivating}
-                          onClick={async () => {
-                            if (!onReactivateSubscription) return;
-                            setIsReactivating(true);
-                            try {
-                              await onReactivateSubscription();
-                              toast.success(t("subscription.reactivateSuccess"));
-                            } catch (err) {
-                              toast.error(err?.response?.data?.detail || "Error");
-                            } finally {
-                              setIsReactivating(false);
-                            }
-                          }}
-                          className="text-[14px] font-semibold text-[#2962ff] hover:underline cursor-pointer disabled:opacity-50"
-                        >
-                          {t("subscription.reactivate")}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmCancelOpen(true)}
-                          className="text-[14px] font-medium text-muted-foreground hover:text-[#f23645] hover:underline cursor-pointer transition-colors"
-                        >
-                          {t("subscription.unsubscribe")}
-                        </button>
-                      )}
-                    </div>
-                  )}
+                  <BillingManagement status={subStatus} userId={user?.user_id} />
                 </div>
               ) : subStatus.is_trial ? (
                 <div className="flex items-center justify-between bg-[#2962ff]/10 border border-[#2962ff]/30 p-2 rounded-md gap-2">
                   <span className="text-[14px] font-medium text-[#2962ff] truncate">
-                    {t("subscription.trialUntil", { date: formatSubscriptionDate(subStatus.trial_ends_at) })}
+                    {t("subscription.trialUntil", { date: formatSubscriptionDate(subStatus.trial_ends_at, isNativeMobileApp() ? "en" : lang) })}
                   </span>
                   {onOpenPaywall && (
                     <Button size="sm" className="h-7 px-2.5 bg-[#2962ff] hover:bg-[#1e53e5] text-white text-[14px] font-bold gap-1 shrink-0" onClick={onOpenPaywall}>
@@ -294,7 +224,7 @@ export const MobileAccountContent = ({
               <span>{t("settings.language")}</span>
             </div>
             <select
-              data-testid="mobile-account-language-select"
+              aria-label={t("settings.language")} data-testid="mobile-account-language-select"
               value={lang}
               onChange={(e) => setLang(e.target.value)}
               className="bg-background border border-border text-foreground text-[14px] rounded px-2.5 py-1.5 outline-none cursor-pointer focus:border-[#2962ff]"
@@ -334,14 +264,14 @@ export const MobileAccountContent = ({
                 <span>{t("settings.watchlistFontSize")}</span>
               </div>
               <select
-                data-testid="mobile-font-size-select"
+                aria-label={t("settings.watchlistFontSize")} data-testid="mobile-font-size-select"
                 value={fontSize}
                 onChange={(e) => onFontSizeChange(e.target.value)}
                 className="bg-background border border-border text-foreground text-[14px] rounded px-2.5 py-1.5 outline-none cursor-pointer focus:border-[#2962ff]"
               >
                 {FONT_SIZE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
-                    {opt.label}
+                    {t(opt.label)}
                   </option>
                 ))}
               </select>
@@ -354,42 +284,6 @@ export const MobileAccountContent = ({
         </div>
       </div>
 
-      {/* Confirmation Dialog for Mobile Cancellation */}
-      <Dialog open={confirmCancelOpen} onOpenChange={setConfirmCancelOpen}>
-        <DialogContent className="sm:max-w-md bg-card border-border text-foreground">
-          <DialogHeader>
-            <div className="flex items-center gap-2 text-[#f23645] mb-1">
-              <AlertCircle size={20} />
-              <DialogTitle className="text-lg font-semibold text-foreground">
-                {t("subscription.confirmCancelTitle")}
-              </DialogTitle>
-            </div>
-            <DialogDescription className="text-[14px] text-muted-foreground pt-1 leading-relaxed">
-              {t("subscription.confirmCancelMessage", { date: expDateFormatted })}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="gap-2 sm:gap-0 mt-3 flex-row justify-end">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setConfirmCancelOpen(false)}
-              className="text-[14px]"
-            >
-              {t("subscription.keepSubscription")}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              disabled={isCanceling}
-              onClick={handleConfirmCancel}
-              className="bg-[#f23645] hover:bg-[#d92c3a] text-white text-[14px] font-semibold"
-            >
-              {isCanceling ? "..." : t("subscription.confirmCancelAction")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 };
@@ -405,17 +299,12 @@ export const MobileAccountSheet = ({
   subStatus,
   onOpenPaywall,
   onCheckStatus,
-  onCancelSubscription,
-  onReactivateSubscription,
 }) => {
   const { user, logout, updateProfile, checkAuth } = useAuth();
   const { t, lang, setLang } = useTranslation();
   const [isEditingPseudo, setIsEditingPseudo] = useState(false);
   const [pseudoVal, setPseudoVal] = useState("");
   const [isSavingPseudo, setIsSavingPseudo] = useState(false);
-  const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
-  const [isCanceling, setIsCanceling] = useState(false);
-  const [isReactivating, setIsReactivating] = useState(false);
 
   useEffect(() => {
     if (open && user) {
@@ -428,22 +317,8 @@ export const MobileAccountSheet = ({
     }
   }, [open, user, checkAuth, onCheckStatus]);
 
-  const expDateFormatted = formatSubscriptionDate(subStatus?.subscription_expires_at);
+  const expDateFormatted = formatSubscriptionDate(subStatus?.subscription_expires_at, isNativeMobileApp() ? "en" : lang);
 
-  const handleConfirmCancel = async () => {
-    setIsCanceling(true);
-    try {
-      if (onCancelSubscription) {
-        await onCancelSubscription();
-      }
-      toast.success(t("subscription.unsubscribeSuccess", { date: expDateFormatted }));
-      setConfirmCancelOpen(false);
-    } catch (err) {
-      toast.error(err?.response?.data?.detail || "Error");
-    } finally {
-      setIsCanceling(false);
-    }
-  };
 
   const handleStartEditPseudo = () => {
     setPseudoVal(user?.alias || "");
@@ -475,7 +350,7 @@ export const MobileAccountSheet = ({
           <SheetTitle className="text-lg font-semibold">{t("settings.accountAndSettings")}</SheetTitle>
         </SheetHeader>
 
-        <div className="flex-1 py-4 space-y-6">
+        <div className={isNativeMobileApp() ? "flex-1 py-4 space-y-6" : "web-account flex-1 py-4 space-y-3"}>
           {/* User Profile Info */}
           <div className="bg-muted/40 p-3 rounded-lg flex flex-col gap-3">
             <div className="flex items-center justify-between">
@@ -516,6 +391,8 @@ export const MobileAccountSheet = ({
               )}
             </div>
 
+            <ProfilePassword key={user?.user_id || user?.email} />
+
             {/* Mobile Edit Pseudo Input */}
             {user && isEditingPseudo && (
               <div className="p-2.5 bg-background/80 rounded-md border border-border">
@@ -523,7 +400,7 @@ export const MobileAccountSheet = ({
                   {t("auth.pseudo")}
                 </label>
                 <div className="flex items-center gap-1.5">
-                  <input
+                  <input aria-label={t("auth.pseudo")}
                     type="text"
                     value={pseudoVal}
                     onChange={(e) => setPseudoVal(e.target.value)}
@@ -551,7 +428,7 @@ export const MobileAccountSheet = ({
                     onClick={() => setIsEditingPseudo(false)}
                     className="h-8 w-8 p-0"
                   >
-                    <X size={14} />
+                    <X aria-label={t("subscription.cancel")} size={14} />
                   </Button>
                 </div>
               </div>
@@ -569,51 +446,16 @@ export const MobileAccountSheet = ({
                     </div>
                     {subStatus.subscription_expires_at && (
                       <span className="text-[14px] text-muted-foreground" data-testid="mobile-pro-expiration">
-                        {subStatus.cancel_at_period_end
-                          ? t("subscription.subscriptionEnds", { date: expDateFormatted })
-                          : t("subscription.nextRenewal", { date: expDateFormatted })}
+                        {t("subscription.accessUntil", { date: expDateFormatted })}
                       </span>
                     )}
 
-                    {/* Mobile Cancel or Resume Button */}
-                    {!subStatus.has_legacy_access && !subStatus.is_admin && (
-                      <div className="pt-1.5 border-t border-[#089981]/20 flex items-center justify-between">
-                        {subStatus.cancel_at_period_end ? (
-                          <button
-                            type="button"
-                            disabled={isReactivating}
-                            onClick={async () => {
-                              if (!onReactivateSubscription) return;
-                              setIsReactivating(true);
-                              try {
-                                await onReactivateSubscription();
-                                toast.success(t("subscription.reactivateSuccess"));
-                              } catch (err) {
-                                toast.error(err?.response?.data?.detail || "Error");
-                              } finally {
-                                setIsReactivating(false);
-                              }
-                            }}
-                            className="text-[14px] font-semibold text-[#2962ff] hover:underline cursor-pointer disabled:opacity-50"
-                          >
-                            {t("subscription.reactivate")}
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmCancelOpen(true)}
-                            className="text-[14px] font-medium text-muted-foreground hover:text-[#f23645] hover:underline cursor-pointer transition-colors"
-                          >
-                            {t("subscription.unsubscribe")}
-                          </button>
-                        )}
-                      </div>
-                    )}
+                    <BillingManagement status={subStatus} userId={user?.user_id} />
                   </div>
                 ) : subStatus.is_trial ? (
                   <div className="flex items-center justify-between bg-[#2962ff]/10 border border-[#2962ff]/30 p-2 rounded-md gap-2">
                     <span className="text-[14px] font-medium text-[#2962ff] truncate">
-                      {t("subscription.trialUntil", { date: formatSubscriptionDate(subStatus.trial_ends_at) })}
+                      {t("subscription.trialUntil", { date: formatSubscriptionDate(subStatus.trial_ends_at, isNativeMobileApp() ? "en" : lang) })}
                     </span>
                     {onOpenPaywall && (
                       <Button size="sm" className="h-7 px-2.5 bg-[#2962ff] hover:bg-[#1e53e5] text-white text-[14px] font-bold gap-1 shrink-0" onClick={() => { onOpenChange(false); onOpenPaywall(); }}>
@@ -649,7 +491,7 @@ export const MobileAccountSheet = ({
                 <span>{t("settings.language")}</span>
               </div>
               <select
-                data-testid="mobile-account-language-select"
+                aria-label={t("settings.language")} data-testid="mobile-account-language-select"
                 value={lang}
                 onChange={(e) => setLang(e.target.value)}
                 className="bg-background border border-border text-foreground text-[14px] rounded px-2.5 py-1.5 outline-none cursor-pointer focus:border-[#2962ff]"
@@ -689,14 +531,14 @@ export const MobileAccountSheet = ({
                   <span>{t("settings.watchlistFontSize")}</span>
                 </div>
                 <select
-                  data-testid="mobile-font-size-select"
+                  aria-label={t("settings.watchlistFontSize")} data-testid="mobile-font-size-select"
                   value={fontSize}
                   onChange={(e) => onFontSizeChange(e.target.value)}
                   className="bg-background border border-border text-foreground text-[14px] rounded px-2.5 py-1.5 outline-none cursor-pointer focus:border-[#2962ff]"
                 >
                   {FONT_SIZE_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
-                      {opt.label}
+                      {t(opt.label)}
                     </option>
                   ))}
                 </select>
@@ -711,42 +553,6 @@ export const MobileAccountSheet = ({
         </div>
       </SheetContent>
 
-      {/* Confirmation Dialog for Mobile Cancellation */}
-      <Dialog open={confirmCancelOpen} onOpenChange={setConfirmCancelOpen}>
-        <DialogContent className="sm:max-w-md bg-card border-border text-foreground">
-          <DialogHeader>
-            <div className="flex items-center gap-2 text-[#f23645] mb-1">
-              <AlertCircle size={20} />
-              <DialogTitle className="text-lg font-semibold text-foreground">
-                {t("subscription.confirmCancelTitle")}
-              </DialogTitle>
-            </div>
-            <DialogDescription className="text-[14px] text-muted-foreground pt-1 leading-relaxed">
-              {t("subscription.confirmCancelMessage", { date: expDateFormatted })}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="gap-2 sm:gap-0 mt-3 flex-row justify-end">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setConfirmCancelOpen(false)}
-              className="text-[14px]"
-            >
-              {t("subscription.keepSubscription")}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              disabled={isCanceling}
-              onClick={handleConfirmCancel}
-              className="bg-[#f23645] hover:bg-[#d92c3a] text-white text-[14px] font-semibold"
-            >
-              {isCanceling ? "..." : t("subscription.confirmCancelAction")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </Sheet>
   );
 };

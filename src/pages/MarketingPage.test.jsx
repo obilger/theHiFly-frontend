@@ -58,6 +58,13 @@ describe("MarketingPage", () => {
 
     const content = container.textContent;
 
+    expect(content).toContain("Multi-Asset Feeds");
+    expect(content).toContain("Data may be delayed on some exchanges.");
+    expect(content).toContain("Unlimited everything? You be the judge: up to 50 workspaces and 50 watchlists per account");
+    expect(content).toContain("Built-in indicators: your screen sets the limit");
+    expect(content).toContain("Pine Script is not available in the mobile app.");
+    expect(content).not.toMatch(/real[ -]time/i);
+
     // Open source section
     expect(content).toContain("100% Open Source Frontend");
     expect(content).toContain("View on GitHub");

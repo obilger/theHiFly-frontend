@@ -2,6 +2,10 @@
 
 This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
 
+## Local API configuration
+
+Create a local `.env.development` with `REACT_APP_BACKEND_URL=http://127.0.0.1:8000` when the backend runs on the same machine. The development server proxies API requests to that target. For a standalone production build, configure the selected `.env.production` with the public HTTPS API origin. Do not copy tokens or secrets into frontend environment files. Cloudflare Pages production builds (`CF_PAGES=1`) do not use dotenv files; configure `REACT_APP_BACKEND_URL` as an explicit HTTPS origin without a trailing slash in the appropriate Pages environment. The build rejects missing or invalid values and local dotenv overrides.
+
 ## Available Scripts
 
 In the project directory, you can run:

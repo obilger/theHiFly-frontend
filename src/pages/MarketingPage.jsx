@@ -65,6 +65,8 @@ export default function MarketingPage() {
                 <ChevronRight className="w-4 h-4 text-[#787b86]" />
               </Link>
             </div>
+            <p className="text-sm text-[#9aa0a6]">{t("subscription.benefit1")}</p>
+            <p className="text-sm text-[#9aa0a6]">{t("subscription.benefit2")}</p>
           </div>
 
           {/* Interactive Terminal Showcase Preview */}

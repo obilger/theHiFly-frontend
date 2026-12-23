@@ -36,6 +36,21 @@ export default function TermsPage() {
             {t("landing.termsSec2Desc")}
           </p>
 
+          <section aria-labelledby="apple-license">
+            <h3 id="apple-license" className="text-base font-bold text-white pt-2 mb-2">
+              {t("landing.termsAppleLicenseTitle")}
+            </h3>
+            <p className="mb-2">{t("landing.termsAppleLicenseDesc")}</p>
+            <a
+              href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[#d1d4dc] underline underline-offset-2 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+            >
+              {t("landing.termsAppleLicenseLink")}
+            </a>
+          </section>
+
           <h2 className="text-lg font-bold text-white pt-2">{t("landing.termsSec3Title")}</h2>
           <p>
             {t("landing.termsSec3Desc")}

@@ -1,6 +1,6 @@
 import axios from "axios";
 import { fetchQuotes } from "@/lib/api";
-import "./useAuth";
+import { invalidateAuthReplay } from "./useAuth";
 
 // Use the browser distribution with an in-memory adapter to exercise real Axios
 // configuration and interceptors without issuing HTTP requests.
@@ -16,6 +16,7 @@ describe("Axios browser authentication interceptors", () => {
   let adapter;
 
   beforeEach(() => {
+    invalidateAuthReplay();
     localStorage.setItem("auth_access_token", "initial-test-token");
     adapter = jest.fn();
     axios.defaults.adapter = adapter;
@@ -26,7 +27,7 @@ describe("Axios browser authentication interceptors", () => {
     localStorage.clear();
   });
 
-  test("refreshes with cookies and retries the market request with the new token", async () => {
+  test("refreshes and retries browser requests using cookies without persisting the returned JWT", async () => {
     const quotes = [{ symbol: "AAPL" }];
     adapter
       .mockImplementationOnce(async (config) => { throw unauthorized(config); })
@@ -40,14 +41,40 @@ describe("Axios browser authentication interceptors", () => {
     expect(first.url).toMatch(/\/api\/market\/quotes$/);
     expect(first.params).toEqual({ symbols: "AAPL,MSFT" });
     expect(first.headers.get("X-Client-App")).toBe("thehifly-app");
+    expect(first.headers.has("Authorization")).toBe(false);
     expect(refresh.url).toMatch(/\/api\/auth\/refresh$/);
     expect(refresh.method).toBe("post");
     expect(refresh.withCredentials).toBe(true);
     expect(refresh.headers.has("Authorization")).toBe(false);
     expect(retry.url).toBe(first.url);
     expect(retry.params).toEqual(first.params);
-    expect(retry.headers.get("Authorization")).toBe("Bearer renewed-test-token");
-    expect(localStorage.getItem("auth_access_token")).toBe("renewed-test-token");
+    expect(retry.headers.has("Authorization")).toBe(false);
+    expect(retry.withCredentials).toBe(true);
+    expect(localStorage.getItem("auth_access_token")).toBe("initial-test-token");
+  });
+
+  test("does not restore the old token or replay a write after a session change", async () => {
+    let finish;
+    let refreshStarted;
+    const started = new Promise((resolve) => { refreshStarted = resolve; });
+    adapter
+      .mockImplementationOnce(async (config) => { throw unauthorized(config); })
+      .mockImplementationOnce((config) => new Promise((resolve) => {
+        finish = () => resolve(response(config, 200, { access_token: "old-fixture" }));
+        refreshStarted(config.signal);
+      }));
+
+    const request = axios.put("/api/user/watchlist", { fixtures: [] });
+    const caught = expect(request).rejects.toMatchObject({ code: "ERR_CANCELED" });
+    const signal = await started;
+    invalidateAuthReplay();
+    localStorage.setItem("auth_access_token", "new-session-fixture");
+    expect(signal.aborted).toBe(true);
+    finish();
+
+    await caught;
+    expect(adapter).toHaveBeenCalledTimes(2);
+    expect(localStorage.getItem("auth_access_token")).toBe("new-session-fixture");
   });
 
   test("propagates a rejected login without attempting a refresh", async () => {

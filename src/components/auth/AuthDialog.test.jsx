@@ -1,6 +1,9 @@
 global.IS_REACT_ACT_ENVIRONMENT = true;
 let mockAuthUser = null;
 let mockLogin = jest.fn();
+const mockReset = jest.fn();
+const mockCheckAuth = jest.fn();
+const mockRegister = jest.fn();
 
 jest.mock("react-router-dom", () => ({
   useLocation: () => ({ pathname: "/chart", search: "" }),
@@ -8,7 +11,7 @@ jest.mock("react-router-dom", () => ({
 
 jest.mock("@/components/ui/dialog", () => ({
   Dialog: ({ open, children }) => open ? <div data-testid="dialog-root">{children}</div> : null,
-  DialogContent: ({ children, ...props }) => <div {...props}>{children}</div>,
+  DialogContent: ({ children, closeLabel, ...props }) => <div {...props}>{children}</div>,
   DialogTitle: ({ children, ...props }) => <h2 {...props}>{children}</h2>,
 }), { virtual: true });
 
@@ -23,10 +26,11 @@ jest.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: mockAuthUser,
     login: mockLogin,
-    register: jest.fn(),
+    register: mockRegister,
     resendVerification: jest.fn(),
     forgotPassword: jest.fn(),
-    resetPassword: jest.fn(),
+    resetPassword: mockReset,
+    checkAuth: mockCheckAuth,
     loginWithGoogle: jest.fn(),
     config: { signup_enabled: true, trial_days: 90 },
   }),
@@ -67,9 +71,11 @@ describe("AuthDialog Password Visibility Toggle", () => {
   beforeEach(() => {
     mockAuthUser = null;
     mockLogin.mockReset();
+    mockRegister.mockReset();
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
+    window.history.replaceState(null, "", "/chart");
   });
 
   afterEach(() => {
@@ -129,8 +135,7 @@ describe("AuthDialog Password Visibility Toggle", () => {
   });
 
   test("toggles new password and confirm password independently in reset view", async () => {
-    delete window.location;
-    window.location = new URL("https://thehifly.com/chart?reset_token=test-token-123");
+    window.history.replaceState({ idx: 4 }, "", "/chart?reset_token=fixture-reset&lang=fr#section");
 
     await act(async () => {
       root.render(
@@ -143,6 +148,9 @@ describe("AuthDialog Password Visibility Toggle", () => {
     const toggleNewBtn = container.querySelector('[data-testid="toggle-reset-new-password"]');
     const toggleConfirmBtn = container.querySelector('[data-testid="toggle-reset-confirm-password"]');
 
+    expect(window.location.search).toBe("?lang=fr");
+    expect(window.location.hash).toBe("#section");
+    expect(window.history.state).toEqual({ idx: 4 });
     expect(newPasswordInput).not.toBeNull();
     expect(confirmPasswordInput).not.toBeNull();
     expect(newPasswordInput.type).toBe("password");
@@ -177,9 +185,34 @@ describe("AuthDialog Password Visibility Toggle", () => {
     expect(confirmPasswordInput.type).toBe("password");
   });
 
+  test("a reset link stays open when the session is already authenticated", async () => {
+    mockAuthUser = { provider: "email" };
+    window.history.replaceState(null, "", "/?reset_token=fixture-reset");
+    const onSuccess = jest.fn();
+    function Host() {
+      const [open, setOpen] = React.useState(false);
+      return <AuthDialog open={open} onOpenChange={setOpen} onSuccess={onSuccess} />;
+    }
+    await act(async () => root.render(<Host />));
+    expect(container.querySelector("[data-testid=reset-new-password-input]")).not.toBeNull();
+    expect(window.location.search).toBe("");
+    expect(onSuccess).not.toHaveBeenCalled();
+    mockCheckAuth.mockImplementationOnce(async () => { mockAuthUser = null; });
+    act(() => {
+      for (const input of container.querySelectorAll("input[type=password]")) {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "Example123!");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+    await act(async () => container.querySelector("[data-testid=reset-submit-button]").click());
+    expect(mockReset).toHaveBeenCalledWith("fixture-reset", "Example123!");
+    expect(mockCheckAuth).toHaveBeenCalledTimes(1);
+    expect(container.querySelector("[data-testid=tabs-root]").getAttribute("data-value")).toBe("login");
+    expect(onSuccess).not.toHaveBeenCalled();
+  });
+
   test("displays password rules checklist and detailed complexity error on reset password", async () => {
-    delete window.location;
-    window.location = new URL("https://thehifly.com/chart?reset_token=test-token-123");
+    window.history.replaceState({ idx: 4 }, "", "/chart?reset_token=fixture-reset&lang=fr#section");
 
     await act(async () => {
       root.render(
@@ -221,8 +254,7 @@ describe("AuthDialog Password Visibility Toggle", () => {
   });
   test("renders an untrusted pending email as text without interpreting HTML", async () => {
     // Previous reset-password tests change the URL; keep this test on the login route.
-    delete window.location;
-    window.location = new URL("https://thehifly.com/chart");
+    window.history.replaceState(null, "", "/chart");
 
     const maliciousEmail = '<img src=x onerror="alert(1)">@example.com';
     mockLogin.mockRejectedValue({
@@ -257,4 +289,52 @@ describe("AuthDialog Password Visibility Toggle", () => {
     expect(pendingView.textContent).toContain(maliciousEmail);
   });
 
+  test.each(["existing expired account", "new account"])("registration without verification stays neutral: %s", async () => {
+    mockRegister.mockResolvedValue({ email_verification_required: false });
+    const onOpenChange = jest.fn();
+    const onSuccess = jest.fn();
+    await act(async () => root.render(<AuthDialog initialTab="register" open onOpenChange={onOpenChange} onSuccess={onSuccess} />));
+    const input = id => container.querySelector(`[data-testid="${id}"]`);
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+      for (const [id, value] of [["auth-email-input", "test@example.com"], ["auth-password-input", "ValidPassword123!"]]) {
+        set.call(input(id), value);
+        input(id).dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+    await act(async () => input("auth-submit-button").click());
+    expect(mockRegister).toHaveBeenCalledWith("test@example.com", "ValidPassword123!", "");
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(input("registration-submitted").textContent).toContain("auth.registrationSubmitted");
+    await act(async () => input("registration-sign-in").click());
+    expect(input("tabs-root").dataset.value).toBe("login");
+    expect(input("auth-email-input").value).toBe("test@example.com");
+    expect(input("auth-password-input").value).toBe("");
+    expect(mockLogin).not.toHaveBeenCalled();
+  });
+
+  test("offers a resend when the account was created but email delivery failed", async () => {
+    window.history.replaceState(null, "", "/chart");
+    mockRegister.mockResolvedValue({
+      email_verification_required: true,
+      verification_email_sent: false,
+    });
+    await act(async () => root.render(<AuthDialog initialTab="register" open onOpenChange={jest.fn()} />));
+    const input = (id) => container.querySelector(`[data-testid="${id}"]`);
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+      for (const [id, value] of [["auth-email-input", "pending@example.com"], ["auth-password-input", "Password123!"]]) {
+        set.call(input(id), value);
+        input(id).dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+    await act(async () => input("auth-submit-button").click());
+    expect(mockRegister).toHaveBeenCalledTimes(1);
+    expect(input("verify-pending").textContent).toContain("auth.confirmationDeliveryFailed");
+    expect(input("verify-pending").textContent).not.toContain("auth.confirmationSentTo");
+    expect(input("resend-verification-button")).not.toBeNull();
+    expect(input("auth-submit-button")).toBeNull();
+  });
 });

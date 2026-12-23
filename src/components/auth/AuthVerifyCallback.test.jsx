@@ -77,6 +77,15 @@ describe("AuthVerifyCallback component", () => {
     expect(mockNavigate).toHaveBeenCalledWith("/chart?verified=expired", { replace: true });
   });
 
+  test("does not claim success when a 200 response has no verification status", async () => {
+    mockSearch = "?token=unexpected-response";
+    axios.get.mockResolvedValueOnce({ data: "<html>Not the auth API</html>", headers: {} });
+
+    await act(async () => root.render(<AuthVerifyCallback />));
+
+    expect(mockNavigate).toHaveBeenCalledWith("/chart?verified=invalid", { replace: true });
+  });
+
   test("navigates to /chart?verified=invalid on error", async () => {
     mockSearch = "?token=invalid-token-123";
     axios.get.mockRejectedValueOnce(new Error("Network Error"));

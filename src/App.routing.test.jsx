@@ -94,17 +94,20 @@ describe("browser routing", () => {
     expectChartAt("/chart?lang=de");
   });
 
-  test("returns to the chart without exchanging a mismatched OAuth callback", async () => {
-    localStorage.setItem(oauthStateKey, JSON.stringify({
+  test("preserves the pending Google OAuth transaction when a callback has a different state", async () => {
+    const pending = JSON.stringify({
       state: "expected-state",
+      codeVerifier: "test-verifier",
       createdAt: Date.now(),
       returnPath: "/chart?lang=de",
-    }));
+    });
+    localStorage.setItem(oauthStateKey, pending);
 
     await renderAt("/auth/callback?code=test-code&state=other-state");
 
     expect(mockAuth.handleGoogleAuthCode).not.toHaveBeenCalled();
-    expect(localStorage.getItem(oauthStateKey)).toBeNull();
+    expect(mockAuth.setUser).not.toHaveBeenCalled();
+    expect(localStorage.getItem(oauthStateKey)).toBe(pending);
     expectChartAt("/chart");
   });
 

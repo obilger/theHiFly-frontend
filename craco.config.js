@@ -10,8 +10,9 @@ if (nodeEnv === "development" || nodeEnv === "production") {
     path.resolve(__dirname, ".env.local"),
     path.resolve(__dirname, ".env." + nodeEnv + ".local"),
   ];
-  if (!fs.existsSync(selectedFile)) {
-    throw new Error("Missing frontend/" + path.basename(selectedFile) + "; copy frontend/.env.example first.");
+  const cloudflareBuild = nodeEnv === "production" && process.env.CF_PAGES === "1";
+  if (!cloudflareBuild && !fs.existsSync(selectedFile)) {
+    throw new Error("Missing frontend/" + path.basename(selectedFile) + "; create the selected local environment file. See frontend/README.md.");
   }
   const activeLegacyOverride = legacyOverrides.find((file) => fs.existsSync(file));
   if (activeLegacyOverride) {
@@ -23,6 +24,23 @@ if (nodeEnv === "development" || nodeEnv === "production") {
         " and remove it only after explicit validation.",
     );
   }
+  if (cloudflareBuild) {
+    // Pages provides the public build-time environment; never copy local dotenv files.
+    if (fs.existsSync(selectedFile)) {
+      throw new Error("Cloudflare Pages must use injected variables, not a local dotenv file.");
+    }
+    const value = process.env.REACT_APP_BACKEND_URL;
+    let validOrigin = false;
+    try {
+      const url = new URL(value);
+      validOrigin = url.protocol === "https:" && value === url.origin;
+    } catch {
+      // Do not display configuration values in the build log.
+    }
+    if (!validOrigin) {
+      throw new Error("Cloudflare Pages requires REACT_APP_BACKEND_URL to be an explicit HTTPS origin (without a path or trailing slash).");
+    }
+  }
   // Delegate loading and precedence to React Scripts' native dotenv loader.
   // It loads the selected file without allowing inherited process variables
   // to be overwritten.
@@ -30,7 +48,7 @@ if (nodeEnv === "development" || nodeEnv === "production") {
 }
 
 const config = {
-  enableHealthCheck: process.env.ENABLE_HEALTH_CHECK === "true",
+  enableHealthCheck: process.env.NODE_ENV === "development" && process.env.ENABLE_HEALTH_CHECK === "true",
 };
 
 function makeDevServerV5Compatible(devServerConfig) {

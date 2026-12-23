@@ -1,0 +1,133 @@
+/* theHiFly native WebView only. Preserve the existing safe areas, slots and chart. */
+:is([data-native-mobile="true"], [data-native-mobile-sheet="true"]) {
+  --app-ink: #202b3b;
+  --app-muted: #4a5668;
+  --app-paper: #f7f8fb;
+  --app-rule: #d7dce5;
+  --app-accent: #1d49b7;
+  --app-accent-soft: #e6edff;
+}
+:is(.dark [data-native-mobile="true"], [data-native-mobile="true"].dark, [data-native-mobile-theme="dark"]) {
+  --app-ink: #edf2fb;
+  --app-muted: #aab6c9;
+  --app-paper: #151a23;
+  --app-rule: #303948;
+  --app-accent: #a9c2ff;
+  --app-accent-soft: #243457;
+}
+[data-native-mobile="true"] :is([data-native-mobile-header], [data-testid="mobile-bottom-nav-slot"]) {
+  background: var(--app-paper);
+  border-color: var(--app-rule);
+  backdrop-filter: none;
+}
+[data-native-mobile="true"] [data-native-mobile-header] {
+  box-shadow: inset 0 -1px var(--app-rule);
+}
+[data-native-mobile="true"] [data-testid="mobile-bottom-nav"] {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  justify-items: stretch;
+  gap: 0;
+  height: 66px;
+  width: 100%;
+  max-width: 520px;
+  margin-inline: auto;
+  padding-inline: 5px;
+}
+[data-native-mobile="true"] [data-testid="mobile-bottom-nav"] > button {
+  min-height: 48px;
+  padding: 3px 1px;
+  color: var(--app-muted);
+  font-weight: 500;
+  border-radius: 9px;
+}
+[data-native-mobile="true"] [data-mobile-nav-icon] {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 26px;
+  border-radius: 7px;
+}
+[data-native-mobile="true"] [data-mobile-nav-icon] > svg {
+  width: 20px;
+  height: 20px;
+}
+[data-native-mobile="true"] [data-mobile-nav-label] {
+  min-width: 0;
+  max-width: 100%;
+  font-size: 11px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+[data-native-mobile="true"] [data-testid="mobile-bottom-nav"] > [aria-current="page"] {
+  color: var(--app-accent);
+  font-weight: 700;
+}
+[data-native-mobile="true"] [aria-current="page"] [data-mobile-nav-icon] {
+  background: var(--app-accent-soft);
+}
+[data-native-mobile="true"] [data-mobile-header-actions] {
+  gap: 2px;
+}
+[data-native-mobile="true"] [data-mobile-header-actions] > button,
+[data-native-mobile="true"] [data-testid="mobile-workspace-menu-trigger"] {
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: center;
+}
+[data-native-mobile="true"] [data-testid="mobile-profile-button"] {
+  width: auto;
+  max-width: 106px;
+  background: transparent;
+  color: var(--app-ink);
+  overflow-wrap: anywhere;
+  box-shadow: none;
+}
+[data-native-mobile="true"] [data-testid="mobile-profile-button"][aria-current="page"] {
+  color: var(--app-accent);
+  background: var(--app-accent-soft);
+}
+[data-native-mobile="true"] [data-testid="mobile-profile-initial"] {
+  width: 30px;
+  height: 30px;
+  background: var(--app-accent-soft);
+  color: var(--app-accent);
+}
+[data-native-mobile-sheet="true"] {
+  border-color: var(--app-rule);
+}
+[data-native-mobile-sheet="true"] :is([data-mobile-news-header], [data-mobile-news-footer]) {
+  background: var(--app-paper);
+  border-color: var(--app-rule);
+}
+[data-native-mobile-sheet="true"] [data-mobile-news-title] {
+  font-size: 1.22em;
+  line-height: 1.3;
+}
+[data-native-mobile-sheet="true"] [data-mobile-news-summary] {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--app-ink);
+  font-size: 1em;
+  line-height: 1.55;
+}
+[data-native-mobile-sheet="true"] [data-testid="mobile-news-open-browser-btn"] {
+  background: #234fbe;
+  box-shadow: none;
+}
+[data-native-mobile-sheet="true"] [data-testid="mobile-news-open-browser-btn"]:hover {
+  background: #1c43a8;
+}
+:is([data-native-mobile="true"] :is([data-native-mobile-header], [data-testid="mobile-bottom-nav"]), [data-native-mobile-sheet="true"]) button:focus-visible {
+  outline: 2px solid var(--app-accent);
+  outline-offset: -2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-native-mobile="true"] :is([data-native-mobile-header], [data-testid="mobile-bottom-nav"]) button,
+  [data-native-mobile-sheet="true"],
+  [data-native-mobile-sheet="true"] button {
+    animation-duration: 0.01ms;
+    transition-duration: 0.01ms;
+  }
+}

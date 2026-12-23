@@ -1,15 +1,17 @@
 import { AlarmClock, Calendar, List, Newspaper } from "lucide-react";
+import { useTranslation } from "@/i18n/LanguageContext";
 import { AccountMenu } from "@/components/auth/AccountMenu";
 
 const ITEMS = [
-  { id: "watchlist", Icon: List, label: "Watchlist" },
-  { id: "alerts", Icon: AlarmClock, label: "Alerts" },
-  { id: "news", Icon: Newspaper, label: "News" },
-  { id: "calendar", Icon: Calendar, label: "Calendar" },
+  { id: "watchlist", Icon: List, label: "chart.navWatchlist" },
+  { id: "alerts", Icon: AlarmClock, label: "chart.navAlerts" },
+  { id: "news", Icon: Newspaper, label: "chart.navNews" },
+  { id: "calendar", Icon: Calendar, label: "chart.navCalendar" },
 ];
 
 export const RightRail = ({
   active,
+  desktopWeb = false,
   onSelect,
   badges = {},
   onOpenAuth,
@@ -20,9 +22,9 @@ export const RightRail = ({
   subStatus,
   onOpenPaywall,
   onCheckStatus,
-  onCancelSubscription,
-  onReactivateSubscription,
-}) => (
+}) => {
+  const { t } = useTranslation();
+  return (
   <aside className="w-[46px] shrink-0 border-l border-border bg-background flex flex-col items-center py-1 gap-0.5" data-testid="right-rail">
     <div className="w-9 h-9 grid place-items-center mb-0.5">
       <AccountMenu
@@ -34,8 +36,6 @@ export const RightRail = ({
         subStatus={subStatus}
         onOpenPaywall={onOpenPaywall}
         onCheckStatus={onCheckStatus}
-        onCancelSubscription={onCancelSubscription}
-        onReactivateSubscription={onReactivateSubscription}
         triggerVariant="icon"
       />
     </div>
@@ -44,10 +44,12 @@ export const RightRail = ({
       <button
         key={id}
         type="button"
-        title={label}
+        title={t(label)}
+        aria-label={t(label)}
+        aria-pressed={desktopWeb ? active === id : undefined}
         data-testid={`rail-${id}`}
         onClick={() => onSelect(id)}
-        className={`relative w-9 h-9 rounded grid place-items-center transition-colors ${active === id ? "text-[#2962ff] bg-[#2962ff]/10" : "text-foreground hover:bg-muted"}`}
+        className={`relative w-9 h-9 rounded grid place-items-center transition-colors ${desktopWeb ? "web-rail-control focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" : ""} ${active === id ? "text-[#2962ff] bg-[#2962ff]/10" : "text-foreground hover:bg-muted"}`}
       >
         <span className="relative">
           <Icon size={18} />
@@ -60,4 +62,5 @@ export const RightRail = ({
       </button>
     ))}
   </aside>
-);
+  );
+};

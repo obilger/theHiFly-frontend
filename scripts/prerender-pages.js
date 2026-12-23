@@ -11,17 +11,26 @@ if (!fs.existsSync(TEMPLATE_HTML_PATH)) {
 
 const templateHtml = fs.readFileSync(TEMPLATE_HTML_PATH, 'utf8');
 
+const translations = loadTranslations();
+const LANGUAGES = ['en', 'fr', 'de', 'es', 'it'];
+
 // Dedicated metadata & prerendered content for each public multi-page route
 const PAGES_CONFIG = [
   {
     route: 'pricing',
     title: 'theHiFly — Pro Pricing & Plans',
-    description: 'Explore theHiFly Pro subscription plans. Unlock unlimited institutional-grade charts, custom PineScript indicators, real-time quotes, and price alerts with a 30-day money-back guarantee.',
+    description: esc(tr('en', 'subscription.benefit1') + '. ' + tr('en', 'landing.pricingSubtitle')),
     canonical: 'https://thehifly.com/pricing/',
     contentHtml: `
       <div class="py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <h1 class="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-white text-center">theHiFly Pro Plans & Pricing</h1>
-        <p class="text-sm sm:text-base text-gray-400 text-center max-w-2xl mx-auto mt-4">Simple, transparent pricing. Everything unlimited. Cancel anytime.</p>
+        <p class="text-sm sm:text-base text-gray-400 text-center max-w-2xl mx-auto mt-4">${esc(tr('en', 'landing.pricingSubtitle'))}</p>
+        <div class="p-4 mx-auto mt-6 max-w-3xl rounded-xl border border-[#2962ff]/30">
+          <p class="font-bold text-white">${esc(tr('en', 'subscription.benefitsCallout'))}</p>
+          <ul class="mt-2 list-disc pl-5 text-sm text-gray-300">
+            ${['workspaceBenefit', 'watchlistBenefit', 'benefit2', 'benefit3', 'benefit4'].map(key => '<li>' + esc(tr('en', 'subscription.' + key)) + '</li>').join('')}
+          </ul>
+        </div>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-8 max-w-4xl mx-auto mt-12">
           <div class="p-6 rounded-2xl bg-[#1e222d] border border-[#2a2e39]">
             <h2 class="text-xl font-bold text-white">Monthly Plan</h2>
@@ -121,8 +130,6 @@ function loadTranslations() {
   vm.runInNewContext(compiled, { module, exports: module.exports, require });
   return module.exports.translations;
 }
-const translations = loadTranslations();
-const LANGUAGES = ['en', 'fr', 'de', 'es', 'it'];
 function tr(lang, key) {
   const parts = key.split('.');
   const read = (locale) => parts.reduce((value, part) => value && value[part], locale);
@@ -196,15 +203,15 @@ for (const page of PAGES_CONFIG) {
 
   // Replace Description
   pageHtml = pageHtml.replace(
-    /<meta name="description" content=".*?"\/?>/i,
+    /<meta name="description" content=".*?"\s*\/?>/i,
     `<meta name="description" content="${page.description}"/>`
   );
   pageHtml = pageHtml.replace(
-    /<meta property="og:description" content=".*?"\/?>/i,
+    /<meta property="og:description" content=".*?"\s*\/?>/i,
     `<meta property="og:description" content="${page.description}"/>`
   );
   pageHtml = pageHtml.replace(
-    /<meta name="twitter:description" content=".*?"\/?>/i,
+    /<meta name="twitter:description" content=".*?"\s*\/?>/i,
     `<meta name="twitter:description" content="${page.description}"/>`
   );
 

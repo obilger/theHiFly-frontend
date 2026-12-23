@@ -3,11 +3,38 @@ import { useState, useEffect, useCallback, useLayoutEffect, useMemo } from "reac
 import axios from "axios";
 import { Purchases } from "@revenuecat/purchases-js";
 import { useAuth } from "./useAuth";
+import { entitlementExpired, entitlementRecheckDelay, entitlementTiming } from "./subscriptionAccessTiming";
 import { isNativeMobileApp, getNativeOfferings } from "@/lib/nativeBridge";
 
 const API = `${BACKEND_URL}/api/subscription`;
 
-const emptyView = { subStatus: null, offerings: null, loading: false };
+const RENEWAL_RETRY_MS = 5 * 60 * 1000;
+const MAX_RENEWAL_CHECKS = 3;
+
+async function reconcileRenewal(account, signal, data) {
+  const expiry = data.subscription_expires_at;
+  const expired = data.status === "subscription_expired" ||
+    (data.status === "trialing" && data.subscription_remaining_ms === 0);
+  if (!expiry || !expired || data.has_legacy_access) return data;
+
+  if (account.renewal?.expiry !== expiry) {
+    account.renewal = { expiry, attempts: 0, next: 0, pending: null };
+  }
+  const check = account.renewal;
+  if (check.pending) return (await check.pending) ?? data;
+  if (check.attempts >= MAX_RENEWAL_CHECKS || performance.now() < check.next) return data;
+  check.startedAt = performance.now();
+  check.attempts++;
+  check.next = performance.now() + RENEWAL_RETRY_MS;
+  // Share the in-flight check with overlapping focus and profile reads.
+  check.pending = axios.post(API + "/sync", { automatic: true }, { signal, timeout: 12000 })
+    .then((response) => response.data)
+    .catch(() => null)
+    .finally(() => { check.pending = null; });
+  return (await check.pending) ?? data;
+}
+
+const emptyView = { subStatus: null, offerings: null, loading: false, confirmedAccess: false, accessTiming: null };
 let webIdentityQueue = Promise.resolve();
 
 function configureWebPurchases(apiKey, userId, signal) {
@@ -29,14 +56,17 @@ export function useSubscription() {
   const appUserId = user?.user_id ?? null;
   const account = useMemo(() => ({ id: appUserId }), [appUserId]);
   const [snapshot, setSnapshot] = useState(null);
-  const { subStatus, offerings, loading } = snapshot?.account === account ? snapshot : emptyView;
+  const { subStatus, offerings, loading, confirmedAccess, accessTiming } = snapshot?.account === account ? snapshot : emptyView;
 
   useLayoutEffect(() => {
     const controller = new AbortController();
     account.signal = controller.signal;
     account.lastFetchTime = null;
+    account.renewal = null;
     account.pending = 0;
     account.status = null;
+    account.statusRequest = 0;
+    account.accessTiming = null;
     return () => controller.abort();
   }, [account]);
 
@@ -123,29 +153,49 @@ export function useSubscription() {
         }
       }
 
-      publish(signal, { offerings: data });
+      publish(signal, { offerings: data || {} });
     } catch (err) {
-      if (!signal.aborted) console.error("Failed to fetch offerings:", err);
+      if (!signal.aborted) {
+        console.error("Failed to fetch offerings:", err);
+        publish(signal, { offerings: {} });
+      }
     }
   }, [account, publish]);
 
-  const requestStatus = useCallback(async (request, { silent = false, errorMessage, rethrow = false }) => {
+  const requestStatus = useCallback(async (request, { silent = false, errorMessage, verify = false }) => {
     const signal = account.signal;
     if (!account.id || !signal || signal.aborted) return null;
+    const requestId = ++account.statusRequest;
+    const requestStartedAt = performance.now();
     if (!silent) {
       account.pending++;
       publish(signal, { loading: true });
     }
     try {
-      const { data } = await request(signal);
-      if (signal.aborted) return null;
+      const response = await request(signal);
+      if (signal.aborted || requestId !== account.statusRequest) return null;
+      const data = verify ? await reconcileRenewal(account, signal, response.data) : response.data;
+      if (signal.aborted || requestId !== account.statusRequest) return null;
+      // A shared provider request can predate the latest profile read.
+      const startedAt = data !== response.data && account.renewal
+        ? Math.min(requestStartedAt, account.renewal.startedAt) : requestStartedAt;
+      const timing = entitlementTiming(data, startedAt);
+      account.accessTiming = timing;
       account.status = data;
-      publish(signal, { subStatus: data });
+      publish(signal, {
+        subStatus: data,
+        accessTiming: timing,
+        confirmedAccess: Boolean(timing && !entitlementExpired(timing, performance.now())),
+      });
       return data;
     } catch (err) {
-      if (signal.aborted) return null;
+      if (signal.aborted || requestId !== account.statusRequest) return null;
+      if (verify) {
+        account.status = null;
+        account.accessTiming = null;
+        publish(signal, { confirmedAccess: false, accessTiming: null });
+      }
       console.error(errorMessage, err);
-      if (rethrow) throw err;
       return null;
     } finally {
       if (!silent && !signal.aborted) {
@@ -163,7 +213,7 @@ export function useSubscription() {
     }
     account.lastFetchTime = now;
     return requestStatus((signal) => axios.get(`${API}/status`, { signal }), {
-      silent, errorMessage: "Failed to fetch subscription status:",
+      silent, verify: true, errorMessage: "Failed to fetch subscription status:",
     });
   }, [account, requestStatus]);
 
@@ -176,30 +226,62 @@ export function useSubscription() {
     });
   }, [requestStatus]);
 
-  const cancelSubscription = useCallback(() =>
-    requestStatus((signal) => axios.post(`${API}/cancel`, undefined, { signal }), {
-      errorMessage: "Failed to cancel subscription:", rethrow: true,
-    }), [requestStatus]);
-
-  const reactivateSubscription = useCallback(() =>
-    requestStatus((signal) => axios.post(`${API}/reactivate`, undefined, { signal }), {
-      errorMessage: "Failed to reactivate subscription:", rethrow: true,
-    }), [requestStatus]);
-
   useEffect(() => {
     fetchOfferings();
     fetchStatus();
   }, [fetchOfferings, fetchStatus]);
 
-  // Automatic silent check when tab/window becomes visible or regains focus
+  // A trial already has a periodic timer. Expired accounts without access do not.
+  useEffect(() => {
+    const check = account.renewal;
+    if (!check || accessTiming || subStatus?.status !== "subscription_expired" ||
+        check.expiry !== subStatus.subscription_expires_at || check.attempts >= MAX_RENEWAL_CHECKS) return;
+    const timer = setTimeout(() => {
+      if (document.visibilityState === "visible") fetchStatus({ silent: true });
+    }, Math.max(250, Math.ceil(check.next - performance.now()) + 250));
+    return () => clearTimeout(timer);
+  }, [account, subStatus, accessTiming, fetchStatus]);
+
+  // Keep the expiry timer separate so a slow periodic refresh cannot extend the lease.
+  useEffect(() => {
+    const signal = account.signal;
+    if (!accessTiming || !signal || signal.aborted) return;
+    let expiryTimer;
+    let periodicTimer;
+    const valid = () => !signal.aborted && account.accessTiming === accessTiming;
+    const recheckWhenVisible = () => {
+      if (valid() && document.visibilityState === "visible") fetchStatus({ silent: true });
+    };
+    const planExpiry = () => {
+      if (!valid()) return;
+      const remaining = accessTiming.deadline - performance.now();
+      if (remaining > 0) {
+        expiryTimer = setTimeout(planExpiry, Math.min(24 * 60 * 60 * 1000, Math.ceil(remaining)));
+      } else {
+        publish(signal, { confirmedAccess: false });
+        expiryTimer = setTimeout(recheckWhenVisible, 250);
+      }
+    };
+    if (accessTiming.deadline != null) planExpiry();
+    if (accessTiming.deadline == null || accessTiming.checkAt < accessTiming.deadline) {
+      periodicTimer = setTimeout(recheckWhenVisible, entitlementRecheckDelay(accessTiming, performance.now()));
+    }
+    return () => {
+      clearTimeout(expiryTimer);
+      clearTimeout(periodicTimer);
+    };
+  }, [accessTiming, account, fetchStatus, publish]);
+
+  // Keep the focus check for wake from suspension and manual account changes.
   useEffect(() => {
     if (!appUserId) return;
 
     const handleActive = () => {
-      if (document.visibilityState === "visible") {
-        // Debounce/throttle to at most once every 15 seconds on focus/visibility change
-        fetchStatus({ silent: true, minInterval: 15000 });
-      }
+      const signal = account.signal;
+      if (document.visibilityState !== "visible" || !signal || signal.aborted) return;
+      const expired = entitlementExpired(account.accessTiming, performance.now());
+      if (expired) publish(signal, { confirmedAccess: false });
+      fetchStatus({ silent: true, minInterval: expired ? 0 : 15000 });
     };
 
     document.addEventListener("visibilitychange", handleActive);
@@ -209,7 +291,7 @@ export function useSubscription() {
       document.removeEventListener("visibilitychange", handleActive);
       window.removeEventListener("focus", handleActive);
     };
-  }, [appUserId, fetchStatus]);
+  }, [account, appUserId, fetchStatus, publish]);
 
   const showPaywall = Boolean(appUserId && subStatus && !subStatus.has_access);
 
@@ -217,10 +299,9 @@ export function useSubscription() {
     subStatus,
     offerings,
     loading,
+    confirmedAccess: confirmedAccess && !entitlementExpired(accessTiming, performance.now()),
     showPaywall,
     fetchStatus,
     syncRevenueCat,
-    cancelSubscription,
-    reactivateSubscription,
   };
 }
