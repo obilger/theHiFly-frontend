@@ -1,3 +1,4 @@
+import { NativeIndicatorBenefits } from "@/components/subscription/NativeIndicatorBenefits";
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { Dialog, DialogTitle } from "@/components/ui/dialog";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
@@ -335,7 +336,7 @@ function AccountPaywall({ userId, logout, open, subStatus, offerings, onSync, on
             <span className="leading-snug">{t("subscription.benefitsCallout")}</span>
           </div>
 
-          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
+          <ul data-testid="subscription-benefits-list" className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
             {["workspaceBenefit", "watchlistBenefit", "benefit2", ...(!native && (!isMobile || mobilePineEnabled) ? ["benefit3"] : []), "benefit4"].map((key) => (
               <li key={key} className="flex items-start gap-2 text-xs text-[color:var(--paywall-secondary,#b2b5be)]">
                 <Check className="w-4 h-4 text-[#089981] shrink-0 mt-0.5" />
@@ -344,6 +345,8 @@ function AccountPaywall({ userId, logout, open, subStatus, offerings, onSync, on
             ))}
           </ul>
         </div>
+
+        <div className="text-[color:var(--paywall-secondary,#b2b5be)]"><NativeIndicatorBenefits /></div>
 
         {/* Show a loading state until the offerings request completes. */}
         {offerings == null && (!native || userId) ? (

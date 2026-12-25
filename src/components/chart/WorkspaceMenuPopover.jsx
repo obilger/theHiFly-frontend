@@ -1,3 +1,4 @@
+import { nativeWorkspaceIndicatorNames } from "@/lib/workspacePresets";
 import { useState, useRef, useEffect } from "react";
 import { Plus, Copy, Trash2, Pencil, Check, X, Layers, Clock } from "lucide-react";
 import { useTranslation } from "@/i18n/LanguageContext";
@@ -72,8 +73,9 @@ export function WorkspaceMenuPopover({
   };
 
   const getIndicatorsSummary = (ws) => {
-    const list = [];
-    if (ws.indicators) {
+    const nativeNames = nativeWorkspaceIndicatorNames(ws);
+    const list = nativeNames ?? [];
+    if (!nativeNames && ws.indicators) {
       if (ws.indicators.ribbon) list.push("Ribbon");
       if (ws.indicators.volume) list.push("Volume");
       if (ws.indicators.volumeProfile) list.push("Volume Profile");

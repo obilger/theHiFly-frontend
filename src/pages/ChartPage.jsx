@@ -7,7 +7,8 @@ import axios from "axios";
 import { useAuth } from "@/hooks/useAuth";
 import { AuthDialog } from "@/components/auth/AuthDialog";
 import { toast } from "sonner";
-import { MainChart } from "@/components/chart/MainChart";
+import { MainChart, formatVelaSymbol } from "@/components/chart/MainChart";
+import { createPresetState, createGuestWorkspace, createGuestWorkspaces } from "@/lib/workspacePresets";
 import { setPineLibraryOwner } from "@/components/chart/pineLibraryOwner";
 import { PineEditorPanel } from "@/components/chart/PineEditorPanel";
 import { WebWorkspaceMenu } from "@/components/chart/WebWorkspaceMenu";
@@ -34,6 +35,7 @@ import { useWatchlist } from "@/hooks/useWatchlist";
 import { usePersistedState } from "@/hooks/usePersistedState";
 import { useMobileLayout } from "@/hooks/useMobileLayout";
 import { resolveChartAccess } from "@/lib/chartAccess";
+import { canUsePineScript } from "@/lib/pineAccess";
 import { checkoutMessage, clearPendingCheckout, verifiedSubscription } from "@/hooks/subscriptionVerification";
 import { useSubscription } from "@/hooks/useSubscription";
 import PaywallModal from "@/components/subscription/PaywallModal";
@@ -119,6 +121,19 @@ const WORKSPACE_DEFAULTS = {
   }],
 };
 
+function createGuestWorkspaceDefaults() {
+  const workspaces = createGuestWorkspaces();
+  return {
+    ...WORKSPACE_DEFAULTS,
+    indicators: workspaces[0].indicators,
+    activePineScript: "",
+    pineScripts: [],
+    velaState: workspaces[0].vela_state,
+    activeWorkspaceId: workspaces[0].id,
+    workspaces,
+  };
+}
+
 export default function ChartPage() {
   const { user: accountUser, config } = useAuth();
   const subscription = useSubscription();
@@ -148,11 +163,13 @@ function ScopedChartPage({ user, accountUser, config, subscription }) {
   useEffect(() => {
     if (!["12", "14", "16"].includes(String(fontSize))) setFontSize("14");
   }, [fontSize, setFontSize]);
-  // Workspace data is account-owned and must come only from the authenticated backend.
+  // Account workspaces come only from the authenticated backend. Guests use public native templates in memory.
   // Do not persist these values in browser-wide localStorage: that would leak state
   // between accounts sharing the same browser.
-  const { values, setters, isWorkspaceOwner } = useWorkspaceOwner(user?.user_id, WORKSPACE_DEFAULTS);
-  const { symbol, interval, indicators, storedParams, activePineScript, pineScripts, pineRunRequest, settingsId, velaState, workspaceLoadedUserId, activeWorkspaceId, workspaceMenuAnchor, workspaceMenuOpen, newWorkspaceDialogOpen, saveAsDialogOpen, deleteWorkspaceTarget, workspaces } = values;
+  const guestDefaults = useMemo(createGuestWorkspaceDefaults, []);
+  const { values, setters, isWorkspaceOwner } = useWorkspaceOwner(user?.user_id, user ? WORKSPACE_DEFAULTS : guestDefaults);
+  const { symbol, interval, indicators, storedParams, activePineScript, pineScripts, pineRunRequest, settingsId, velaState, workspaceLoadedUserId, activeWorkspaceId, workspaceMenuAnchor, workspaceMenuOpen, newWorkspaceDialogOpen, saveAsDialogOpen, deleteWorkspaceTarget, workspaces: ownerWorkspaces } = values;
+  const workspaces = useMemo(() => user ? ownerWorkspaces : ownerWorkspaces.map((ws) => ({ ...ws, name: t(`workspacePresets.${ws.presetId}`) })), [user, ownerWorkspaces, t]);
   const { symbol: setSymbol, interval: setInterval, indicators: setIndicators, storedParams: setStoredParams, activePineScript: setActivePineScript, pineScripts: setPineScripts, pineRunRequest: setPineRunRequest, settingsId: setSettingsId, velaState: setVelaState, workspaceLoadedUserId: setWorkspaceLoadedUserId, activeWorkspaceId: setActiveWorkspaceId, workspaceMenuAnchor: setWorkspaceMenuAnchor, workspaceMenuOpen: setWorkspaceMenuOpen, newWorkspaceDialogOpen: setNewWorkspaceDialogOpen, saveAsDialogOpen: setSaveAsDialogOpen, deleteWorkspaceTarget: setDeleteWorkspaceTarget, workspaces: setWorkspaces } = setters;
   const params = useMemo(() => mergeParams(storedParams), [storedParams]);
   const pineRunRequestCounterRef = useRef(0);
@@ -271,19 +288,20 @@ function ScopedChartPage({ user, accountUser, config, subscription }) {
   const inDesktopNews = desktopWeb && rail === "news";
   const bottomVisible = !inDesktopNews || newsDetailsExpanded;
 
+  // The wide native WebView must obey the same permission as a phone.
+  const canUseMobilePine = canUsePineScript({ nativeMobile, isMobile, config, user });
+
+  // Publish before Vela's passive attachment effect initializes the picker.
+  useLayoutEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    window.__canUseMobilePine = canUseMobilePine;
+    return () => { window.__canUseMobilePine = false; };
+  }, [canUseMobilePine]);
   const pineLibraryUserId = user?.user_id;
   useLayoutEffect(() => {
     setPineLibraryOwner(pineLibraryUserId);
     return () => setPineLibraryOwner(null);
   }, [pineLibraryUserId]);
-  // On desktop, PineScript is always allowed. On mobile, allowed if MOBILE_PINESCRIPT_ENABLED is true or user is explicitly authorized.
-  const canUseMobilePine = !isMobile || Boolean(config?.mobile_pinescript_enabled || user?.allow_mobile_pinescript);
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      window.__canUseMobilePine = canUseMobilePine;
-    }
-  }, [canUseMobilePine]);
   // A workspace is ready only when the response belongs to the currently authenticated user.
   const workspaceLoaded = Boolean(user?.user_id && workspaceLoadedUserId === user.user_id);
   const { subStatus, offerings, showPaywall, fetchStatus, syncRevenueCat } = subscription;
@@ -548,6 +566,21 @@ function ScopedChartPage({ user, accountUser, config, subscription }) {
   const handleSelectWorkspace = async (ws) => {
     if (!isWorkspaceOwner()) return false;
     if (!ws || ws.id === activeWorkspaceId) return false;
+    if (!user) {
+      // Rebuild only from the allowlisted public preset; do not trust a supplied
+      // workspace payload or invoke any authenticated workspace endpoint.
+      const guest = createGuestWorkspace(ws.id, formatVelaSymbol(symbol));
+      if (!guest) return false;
+      setActiveWorkspaceId(guest.id);
+      setInterval(guest.interval);
+      setIndicators(guest.indicators);
+      setStoredParams(DEFAULT_PARAMS);
+      setActivePineScript("");
+      setPineScripts([]);
+      setVelaState(guest.vela_state);
+      toast.success(t("workspaces.workspaceLoaded", { name: t(`workspacePresets.${guest.presetId}`) }));
+      return true;
+    }
     if (webWorkspaces && user) {
       try {
         await axios.put(`${BACKEND_URL}/api/user/workspaces/${ws.id}/activate`);
@@ -630,7 +663,7 @@ function ScopedChartPage({ user, accountUser, config, subscription }) {
     }
   };
 
-  const handleCreateWorkspace = async (name) => {
+  const handleCreateWorkspace = async (name, presetId) => {
     if (!isWorkspaceOwner()) return false;
     if (!user) {
       requireAuth(t("prompts.pleaseSignInSaveWorkspace"));
@@ -646,6 +679,7 @@ function ScopedChartPage({ user, accountUser, config, subscription }) {
         macd: false,
         stochasticRsi: false,
       };
+      const presetState = presetId ? createPresetState(presetId, formatVelaSymbol(symbol)) : null;
       const res = await axios.post(`${BACKEND_URL}/api/user/workspaces`, {
         name,
         interval: "1h",
@@ -653,7 +687,7 @@ function ScopedChartPage({ user, accountUser, config, subscription }) {
         indicator_params: DEFAULT_PARAMS,
         active_pinescript: "",
         pinescripts: [],
-        vela_state: null,
+        vela_state: presetState,
       });
 
       const newWs = res.data?.workspace;
@@ -666,7 +700,7 @@ function ScopedChartPage({ user, accountUser, config, subscription }) {
       setStoredParams(DEFAULT_PARAMS);
       setActivePineScript("");
       setPineScripts([]);
-      setVelaState(null);
+      setVelaState(newWs.vela_state || presetState);
       toast.success(t("workspaces.workspaceCreated", { name }));
       return true;
     } catch (_) {
@@ -827,7 +861,7 @@ function ScopedChartPage({ user, accountUser, config, subscription }) {
     setTheme((prev) => (prev === "dark" ? "light" : "dark"));
   }, [setTheme]);
 
-  const WorkspacePopover = webWorkspaces ? WebWorkspaceMenu : WorkspaceMenuPopover;
+  const WorkspacePopover = webWorkspaces || !user ? WebWorkspaceMenu : WorkspaceMenuPopover;
 
   return (
     <div className={`${isMobile ? "h-[100dvh]" : "h-screen"} w-screen flex flex-col bg-background text-foreground overflow-hidden ${theme}`} data-testid="chart-page" data-native-mobile={nativeMobile ? "true" : undefined}>
@@ -1020,7 +1054,7 @@ function ScopedChartPage({ user, accountUser, config, subscription }) {
             >
               <MainChart
                 ref={mobileChartRef}
-                key={`${user?.user_id || "anonymous"}-${activeWorkspaceId}`}
+                key={`${user?.user_id || "anonymous"}-${activeWorkspaceId}-${canUseMobilePine ? "pine" : "native-indicators"}`}
                 symbol={symbol}
                 knownSymbols={chartKnownSymbols}
                 interval={interval}
@@ -1028,6 +1062,7 @@ function ScopedChartPage({ user, accountUser, config, subscription }) {
                 pineScripts={pineScripts}
                 onPineScriptRemoved={handlePineScriptRemoved}
                 onSaveWorkspace={handleSaveWorkspace}
+                readOnlyWorkspace={!user}
                 currentWorkspaceName={currentWorkspace?.name || "Default"}
                 onOpenWorkspaceMenu={handleOpenWorkspaceMenu}
                 onOpenSymbolSearch={() => {
@@ -1049,6 +1084,8 @@ function ScopedChartPage({ user, accountUser, config, subscription }) {
                 storedParams={storedParams}
                 canUsePineScript={canUseMobilePine}
                 isMobile={isMobile}
+                nativeTabletWorkspaceControls={!user && isMobileLandscape}
+                workspaceMenuOpen={workspaceMenuOpen}
                 preserveSelectedSymbolOnRestore={nativeMobile}
               />
             </main>
@@ -1079,7 +1116,7 @@ function ScopedChartPage({ user, accountUser, config, subscription }) {
             <main className="flex-1 min-w-0 flex flex-col" data-testid="chart-area">
               <div className="flex-1 min-h-0 flex flex-col" data-testid="panes-container">
                 <MainChart
-                  key={`${user?.user_id || "anonymous"}-${activeWorkspaceId}`}
+                  key={`${user?.user_id || "anonymous"}-${activeWorkspaceId}-${canUseMobilePine ? "pine" : "native-indicators"}`}
                   symbol={symbol}
                   knownSymbols={[symbol]}
                   interval={interval}
@@ -1089,6 +1126,7 @@ function ScopedChartPage({ user, accountUser, config, subscription }) {
                   pineRunRequest={pineRunRequest}
                   desktopWeb={desktopWeb}
                   onSaveWorkspace={handleSaveWorkspace}
+                readOnlyWorkspace={!user}
                   currentWorkspaceName={currentWorkspace?.name || "Default"}
                   onOpenWorkspaceMenu={handleOpenWorkspaceMenu}
                   isPineEditorOpen={pineEditorOpen}
@@ -1115,6 +1153,8 @@ function ScopedChartPage({ user, accountUser, config, subscription }) {
                   storedParams={storedParams}
                   canUsePineScript={canUseMobilePine}
                   isMobile={false}
+                  nativeTabletWorkspaceControls={nativeMobile}
+                  workspaceMenuOpen={workspaceMenuOpen}
                   preserveSelectedSymbolOnRestore={nativeMobile}
                 />
               </div>
@@ -1375,7 +1415,8 @@ function ScopedChartPage({ user, accountUser, config, subscription }) {
 
       {/* Workspace Menu Popover & Dialogs */}
       <WorkspacePopover
-        key={webWorkspaces ? (user?.user_id || "guest") : undefined}
+        key={webWorkspaces || !user ? (user?.user_id || "guest") : undefined}
+        readOnly={!user}
         open={workspaceMenuOpen}
         onClose={closeWorkspaceMenu}
         restoreFocus={restoreWorkspaceFocus}

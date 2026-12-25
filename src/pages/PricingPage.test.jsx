@@ -48,9 +48,11 @@ test.each(["en", "fr", "de", "es", "it"])("pricing displays the same account ben
     const text = container.textContent;
     const benefits = mockTranslations[lang].subscription;
     expect(text).toContain(benefits.benefitsCallout);
-    expect(Array.from(container.querySelectorAll("ul li"), li => li.textContent)).toEqual(
+    expect(Array.from(container.querySelectorAll('[data-testid="subscription-benefits-list"] li'), li => li.textContent)).toEqual(
       ["workspaceBenefit", "watchlistBenefit", "benefit2", "benefit3", "benefit4"].map(key => benefits[key])
     );
+    expect(container.querySelectorAll('[data-testid="workspace-template-benefits"] li')).toHaveLength(9);
+    expect(container.querySelectorAll('[data-testid="native-indicator-benefits"] li')).toHaveLength(74);
     expect(text).not.toContain(mockTranslations[lang].landing.benefitRealTime);
     expect(text.split(benefits.benefitsCallout).join("")).not.toMatch(/unlimited|illimit[ée]|real[ -]time|extended hours|temps réel|heures étendues/i);
   } finally {

@@ -1,3 +1,4 @@
+import { NativeIndicatorBenefit, WorkspaceTemplateBenefit } from "@/components/subscription/NativeIndicatorBenefits";
 import React from "react";
 import { Link } from "react-router-dom";
 import {
@@ -15,6 +16,22 @@ import {
 } from "lucide-react";
 import PublicLayout from "@/components/public/PublicLayout";
 import { useTranslation } from "@/i18n/LanguageContext";
+
+function FeatureCard({ icon: Icon, title, description, note, color, background, testId }) {
+  return (
+    <div
+      data-testid={testId}
+      className="p-6 rounded-2xl bg-[#1e222d] border border-[#2a2e39] hover:border-[#434651] transition-all space-y-3"
+    >
+      <div className={`w-12 h-12 rounded-xl ${background} ${color} flex items-center justify-center`}>
+        <Icon className="w-6 h-6" aria-hidden="true" />
+      </div>
+      <h3 className="text-lg font-bold text-white">{title}</h3>
+      <p className="text-sm text-[#9aa0a6] leading-relaxed">{description}</p>
+      {note && <p className="text-sm text-[#9aa0a6] leading-relaxed">{note}</p>}
+    </div>
+  );
+}
 
 export default function MarketingPage() {
   const { t } = useTranslation();
@@ -159,69 +176,71 @@ export default function MarketingPage() {
             </Link>
           </div>
 
-          {/* Feature Highlights Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mt-16">
-            {[
-              {
-                icon: BarChart2,
-                title: t("landing.feature1Title"),
-                desc: t("landing.feature1Desc"),
-                color: "text-[#2962ff]",
-                bg: "bg-[#2962ff]/10",
-              },
-              {
-                icon: Code2,
-                title: t("landing.feature2Title"),
-                desc: t("landing.feature2Desc"),
-                color: "text-[#00b0ff]",
-                bg: "bg-[#00b0ff]/10",
-              },
-              {
-                icon: Globe,
-                title: t("landing.feature3Title"),
-                desc: t("landing.feature3Desc"),
-                color: "text-[#089981]",
-                bg: "bg-[#089981]/10",
-              },
-              {
-                icon: Bell,
-                title: t("landing.feature4Title"),
-                desc: t("landing.feature4Desc"),
-                color: "text-[#ff9800]",
-                bg: "bg-[#ff9800]/10",
-              },
-              {
-                icon: Calendar,
-                title: t("landing.feature5Title"),
-                desc: t("landing.feature5Desc"),
-                color: "text-[#ab47bc]",
-                bg: "bg-[#ab47bc]/10",
-              },
-              {
-                icon: Smartphone,
-                title: t("landing.feature6Title"),
-                desc: t("landing.feature6Desc"),
-                color: "text-[#26a69a]",
-                bg: "bg-[#26a69a]/10",
-              },
-            ].map((feat, i) => (
-              <div
-                key={i}
-                className="p-6 rounded-2xl bg-[#1e222d] border border-[#2a2e39] hover:border-[#434651] transition-all space-y-3"
-              >
-                <div className={`w-12 h-12 rounded-xl ${feat.bg} ${feat.color} flex items-center justify-center`}>
-                  <feat.icon className="w-6 h-6" />
-                </div>
-                <h3 className="text-lg font-bold text-white">{feat.title}</h3>
-                <p className="text-sm text-[#9aa0a6] leading-relaxed">{feat.desc}</p>
-              </div>
-            ))}
-          </div>
+          {/* Feature highlights in four ordered rows */}
+          <section className="mt-16 space-y-6" data-testid="homepage-native-benefits">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch has-[details[open]]:items-start" data-testid="homepage-feature-row-1">
+              <FeatureCard
+                icon={BarChart2}
+                title={t("landing.feature1Title")}
+                description={t("landing.feature1Desc")}
+                color="text-[#2962ff]"
+                background="bg-[#2962ff]/10"
+                testId="homepage-charting"
+              />
+              <FeatureCard
+                icon={Globe}
+                title={t("landing.feature3Title")}
+                description={t("landing.feature3Desc")}
+                color="text-[#089981]"
+                background="bg-[#089981]/10"
+                testId="homepage-feeds"
+              />
+              <WorkspaceTemplateBenefit featured />
+            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch has-[details[open]]:items-start" data-testid="homepage-feature-row-2">
+              <NativeIndicatorBenefit featured />
+              <FeatureCard
+                icon={Code2}
+                title={t("landing.feature2Title")}
+                description={t("landing.feature2Desc")}
+                note={t("landing.feature2MobileNote")}
+                color="text-[#00b0ff]"
+                background="bg-[#00b0ff]/10"
+                testId="homepage-pine"
+              />
+            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6" data-testid="homepage-feature-row-3">
+              <FeatureCard
+                icon={Bell}
+                title={t("landing.feature4Title")}
+                description={t("landing.feature4Desc")}
+                color="text-[#ff9800]"
+                background="bg-[#ff9800]/10"
+                testId="homepage-alerts"
+              />
+              <FeatureCard
+                icon={Calendar}
+                title={t("landing.feature5Title")}
+                description={t("landing.feature5Desc")}
+                color="text-[#ab47bc]"
+                background="bg-[#ab47bc]/10"
+                testId="homepage-news"
+              />
+              <FeatureCard
+                icon={Smartphone}
+                title={t("landing.feature6Title")}
+                description={t("landing.feature6Desc")}
+                color="text-[#26a69a]"
+                background="bg-[#26a69a]/10"
+                testId="homepage-cloud-sync"
+              />
+            </div>
+          </section>
 
           {/* Bottom Highlights: Open Source & iOS Mobile App */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-8">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6" data-testid="homepage-feature-row-4">
             {/* Open Source Card */}
-            <div className="rounded-2xl p-6 sm:p-7 bg-gradient-to-br from-[#1e222d] via-[#1a1e29] to-[#1e222d] border border-[#2962ff]/30 shadow-xl relative overflow-hidden flex flex-col justify-between gap-6">
+            <div data-testid="homepage-open-source" className="rounded-2xl p-6 sm:p-7 bg-gradient-to-br from-[#1e222d] via-[#1a1e29] to-[#1e222d] border border-[#2a2e39] shadow-xl relative overflow-hidden flex flex-col justify-between gap-6">
               <div className="space-y-3">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-xl bg-white/10 text-white flex items-center justify-center border border-white/10 shadow-sm shrink-0">
@@ -251,7 +270,7 @@ export default function MarketingPage() {
             </div>
 
             {/* iOS Mobile App Card */}
-            <div className="rounded-2xl p-6 sm:p-7 bg-gradient-to-br from-[#1e222d] via-[#1a1e29] to-[#1e222d] border border-white/10 shadow-xl relative overflow-hidden flex flex-col justify-between gap-6">
+            <div data-testid="homepage-mobile" className="rounded-2xl p-6 sm:p-7 bg-gradient-to-br from-[#1e222d] via-[#1a1e29] to-[#1e222d] border border-[#2a2e39] shadow-xl relative overflow-hidden flex flex-col justify-between gap-6">
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-3 flex-wrap">
                   <div className="flex items-center gap-3">

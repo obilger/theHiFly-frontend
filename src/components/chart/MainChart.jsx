@@ -7,6 +7,8 @@ import { registerWidgetAction, registerRendererDefaults } from "@luxalgo/vela";
 import { PineEngine } from "@luxalgo/vela-pinets";
 import { YahooFinanceProvider } from "./YahooFinanceProvider";
 import { displaySymbol, fmtPrice } from "@/lib/format";
+import { useTranslation } from "@/i18n/LanguageContext";
+import { ChevronDown, Layers, Save } from "lucide-react";
 import "./PineScriptIndicatorPicker";
 import { addPineScriptIfMissing } from "./pineWorkspaceScripts";
 
@@ -166,6 +168,7 @@ export const MainChart = memo(forwardRef(({
   pineRunRequest = null,
   desktopWeb = false,
   onSaveWorkspace,
+  readOnlyWorkspace = false,
   currentWorkspaceName = "Default",
   onOpenWorkspaceMenu,
   onOpenSymbolSearch,
@@ -185,10 +188,13 @@ export const MainChart = memo(forwardRef(({
   onPineScriptRemoved,
   canUsePineScript = true,
   isMobile = false,
+  nativeTabletWorkspaceControls = false,
+  workspaceMenuOpen = false,
   preserveSelectedSymbolOnRestore = false,
   knownSymbols = [],
 }, ref) => {
   const containerRef = useRef(null);
+  const { t } = useTranslation();
 
   // Vela renders desktop dropdowns in a body-level portal. Mark only the
   // desktop chart session so its menu popper can be layered above the canvas.
@@ -207,6 +213,8 @@ export const MainChart = memo(forwardRef(({
   pineScriptRemovedRef.current = onPineScriptRemoved;
 
   const [isDirty, setIsDirty] = useState(false);
+  const [tabletSaving, setTabletSaving] = useState(false);
+  const tabletSaveInFlight = useRef(false);
   const baselineStateRef = useRef(null);
 
   const saveWorkspaceRef = useRef(onSaveWorkspace);
@@ -262,7 +270,7 @@ export const MainChart = memo(forwardRef(({
   symbolRef.current = symbol;
 
   const handleSave = useCallback(async () => {
-    if (!workspaceRef.current) return;
+    if (readOnlyWorkspace || !workspaceRef.current) return;
     try {
       let currentVelaState = null;
       if (typeof workspaceRef.current.getState === "function") {
@@ -282,7 +290,19 @@ export const MainChart = memo(forwardRef(({
     } catch (e) {
       console.error("Error saving workspace:", e);
     }
-  }, [activePineScript, indicators, storedParams, pineScripts]);
+  }, [activePineScript, indicators, storedParams, pineScripts, readOnlyWorkspace]);
+
+  const handleTabletSave = useCallback(async () => {
+    if (!isDirty || tabletSaveInFlight.current) return;
+    tabletSaveInFlight.current = true;
+    setTabletSaving(true);
+    try {
+      await handleSave();
+    } finally {
+      tabletSaveInFlight.current = false;
+      setTabletSaving(false);
+    }
+  }, [handleSave, isDirty]);
 
   const handleSaveRef = useRef(handleSave);
   handleSaveRef.current = handleSave;
@@ -305,9 +325,9 @@ export const MainChart = memo(forwardRef(({
 
   // Register widget actions inside Vela Workspace (topbar and right-click body context menu)
   useEffect(() => {
-    // The mobile top bar owns workspace management; do not expose the
-    // workspace-name/save action in the chart's three-dot menu.
-    const unregisterSave = isMobile ? null : registerWidgetAction({
+    // The React workspace controls own the native surfaces. The tablet's
+    // chart column can use Vela's mobile bar even when React uses desktop layout.
+    const unregisterSave = isMobile || nativeTabletWorkspaceControls || readOnlyWorkspace ? null : registerWidgetAction({
       id: "vela-save-workspace",
       label: currentWorkspaceName || "Default",
       target: "topbar",
@@ -318,11 +338,10 @@ export const MainChart = memo(forwardRef(({
       },
     });
 
-    // Mobile has its own workspace selector in MobileTopBar; keep the Vela
-    // workspace action only on desktop to avoid duplicating it in the 3-dot menu.
-    const unregisterWorkspaceMenuTrigger = isMobile ? null : registerWidgetAction({
+    // Avoid duplicating native controls in Vela's topbar or three-dot menu.
+    const unregisterWorkspaceMenuTrigger = isMobile || nativeTabletWorkspaceControls ? null : registerWidgetAction({
       id: "vela-workspace-menu-trigger",
-      label: "▼",
+      label: readOnlyWorkspace ? `${currentWorkspaceName} ▼` : "▼",
       target: "topbar",
       align: "right",
       order: 11,
@@ -385,7 +404,7 @@ export const MainChart = memo(forwardRef(({
         unregisterAddAlertContext?.();
       } catch (_) {}
     };
-  }, [symbol, currentWorkspaceName, isMobile]);
+  }, [symbol, currentWorkspaceName, isMobile, nativeTabletWorkspaceControls, readOnlyWorkspace]);
 
   // Initialize VelaWorkspace once on mount
   useEffect(() => {
@@ -893,7 +912,8 @@ export const MainChart = memo(forwardRef(({
   // Dynamically update Save button active/disabled state and green dot indicator in Vela topbar DOM
   useEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
+    // The tablet buttons are React-owned; never retag unrelated Vela actions.
+    if (!container || nativeTabletWorkspaceControls) return;
 
     const updateDomButtons = () => {
       // The chart symbol is no longer needed in the mobile toolbar: symbol
@@ -920,14 +940,14 @@ export const MainChart = memo(forwardRef(({
 
       buttons.forEach((btn) => {
         const text = btn.textContent.trim();
-        if (text === "▼" || btn.getAttribute("data-widget-id") === "vela-workspace-menu-trigger") {
+        if (text === "▼" || (readOnlyWorkspace && text === `${expectedName} ▼`) || btn.getAttribute("data-widget-id") === "vela-workspace-menu-trigger") {
           menuBtn = btn;
-        } else if (
+        } else if (!readOnlyWorkspace && (
           text === expectedName ||
           text.startsWith(expectedName) ||
           text === "Save" ||
           btn.getAttribute("data-widget-id") === "vela-save-workspace"
-        ) {
+        )) {
           saveBtn = btn;
         }
       });
@@ -935,10 +955,11 @@ export const MainChart = memo(forwardRef(({
       if (menuBtn) {
         menuBtn.classList.add("vela-workspace-menu-btn");
         menuBtn.setAttribute("data-widget-id", "vela-workspace-menu-trigger");
-        menuBtn.setAttribute("title", "Workspaces");
+        menuBtn.setAttribute("title", t("workspaces.title"));
+        menuBtn.setAttribute("aria-label", t("workspaces.title"));
         menuBtn.style.paddingLeft = "4px";
         menuBtn.style.paddingRight = "6px";
-        menuBtn.style.fontSize = "10px";
+        menuBtn.style.fontSize = readOnlyWorkspace ? "13px" : "10px";
       }
 
       if (!saveBtn) return;
@@ -979,11 +1000,41 @@ export const MainChart = memo(forwardRef(({
     observer.observe(container, { childList: true, subtree: true });
 
     return () => observer.disconnect();
-  }, [isDirty, currentWorkspaceName, isMobile, symbol]);
+  }, [isDirty, currentWorkspaceName, isMobile, symbol, nativeTabletWorkspaceControls, readOnlyWorkspace, t]);
 
   return (
-    <div className="relative w-full h-full min-h-[300px] flex-1 bg-background" data-testid="main-chart-container">
-      <div ref={containerRef} className="thehifly-vela-workspace w-full h-full" style={{ minHeight: "100%" }} />
+    <div className={`relative w-full h-full min-h-[300px] flex-1 bg-background ${nativeTabletWorkspaceControls ? "flex flex-col" : ""}`} data-testid="main-chart-container">
+      {nativeTabletWorkspaceControls && (
+        <div className="h-11 shrink-0 flex min-w-0 items-center justify-between gap-2 px-3 border-b border-border bg-background" role="toolbar" aria-label={t("workspaces.title")} data-testid="native-tablet-workspace-controls">
+          <button
+            type="button"
+            data-testid="native-tablet-workspace-menu-trigger"
+            data-widget-id="vela-workspace-menu-trigger"
+            aria-label={t("workspaces.title")}
+            aria-expanded={workspaceMenuOpen}
+            onClick={(event) => onOpenWorkspaceMenu?.(event.currentTarget)}
+            className="min-w-0 flex items-center gap-2 h-8 px-2.5 rounded-md bg-muted/60 hover:bg-muted text-foreground font-semibold text-sm focus-visible:outline focus-visible:outline-ring"
+          >
+            <Layers size={16} className="shrink-0" aria-hidden="true" />
+            <span className="truncate">{currentWorkspaceName}</span>
+            <ChevronDown size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+          </button>
+          {!readOnlyWorkspace && <button
+            type="button"
+            data-testid="native-tablet-workspace-save"
+            data-widget-id="vela-save-workspace"
+            disabled={!isDirty || tabletSaving}
+            aria-busy={tabletSaving}
+            onClick={handleTabletSave}
+            className="shrink-0 h-8 flex items-center gap-2 px-2.5 rounded-md text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-ring"
+          >
+            <Save size={16} aria-hidden="true" />
+            <span>{t("workspaces.save")}</span>
+            {isDirty && <span className="h-2 w-2 rounded-full bg-green-500" aria-hidden="true" />}
+          </button>}
+        </div>
+      )}
+      <div ref={containerRef} className={`thehifly-vela-workspace w-full ${nativeTabletWorkspaceControls ? "flex-1 min-h-0 overflow-hidden" : "h-full"}`} style={nativeTabletWorkspaceControls ? undefined : { minHeight: "100%" }} />
     </div>
   );
 }));

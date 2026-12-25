@@ -1,3 +1,4 @@
+import { nativeWorkspaceIndicatorNames } from "@/lib/workspacePresets";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Check, Copy, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useTranslation } from "@/i18n/LanguageContext";
@@ -7,7 +8,7 @@ const control = `inline-flex min-h-9 items-center justify-center gap-1.5 rounded
 const indicators = [["ribbon", "Ribbon"], ["volume", "Volume"], ["volumeProfile", "Volume Profile"], ["rsi", "RSI"], ["macd", "MACD"], ["stochasticRsi", "Stoch RSI"]];
 
 function details(workspace, t, lang) {
-  const values = indicators.filter(([id]) => workspace.indicators?.[id]).map(([, name]) => name);
+  const values = nativeWorkspaceIndicatorNames(workspace) ?? indicators.filter(([id]) => workspace.indicators?.[id]).map(([, name]) => name);
   if (Array.isArray(workspace.pinescripts)) values.push(...workspace.pinescripts.map((script) => script.title).filter(Boolean));
   const summary = values.length > 3
     ? `${values.slice(0, 3).join(", ")} +${values.length - 3}`
@@ -32,7 +33,7 @@ function position(anchor) {
 
 export function WebWorkspaceMenu({
   open, anchorEl, onClose, restoreFocus, workspaces, activeWorkspaceId,
-  onSelectWorkspace, onNewWorkspace, onSaveAsWorkspace, onRenameWorkspace, onDeleteWorkspace,
+  onSelectWorkspace, onNewWorkspace, onSaveAsWorkspace, onRenameWorkspace, onDeleteWorkspace, readOnly = false,
 }) {
   const { t, lang } = useTranslation();
   const labelId = useId();
@@ -129,14 +130,14 @@ export function WebWorkspaceMenu({
     >
       <div className="border-b border-border p-3">
         <h2 id={labelId} className="mb-2 text-base font-semibold">{t("workspaces.title")}</h2>
-        <div className="flex flex-wrap gap-2">
+        {readOnly ? <p className="text-sm text-muted-foreground">{t("workspacePresets.guestNote")}</p> : <div className="flex flex-wrap gap-2">
           <button type="button" className={`${control} border border-border text-foreground`} disabled={pending} onClick={() => { onClose(); onSaveAsWorkspace(); }} data-testid="save-as-workspace-btn">
             <Copy size={14} aria-hidden="true" />{t("workspaces.copyAction")}
           </button>
           <button type="button" className={`${control} text-foreground`} disabled={pending} onClick={() => { onClose(); onNewWorkspace(); }} data-testid="new-workspace-btn">
             <Plus size={14} aria-hidden="true" />{t("workspaces.newWorkspace")}
           </button>
-        </div>
+        </div>}
       </div>
       {pending && <p role="status" className="px-3 py-2 text-sm text-foreground">{t("workspaces.switchPending")}</p>}
       {failure && <p role="alert" className="border-b border-border px-3 py-2 text-sm text-foreground">{t("workspaces.switchError")}</p>}
@@ -147,7 +148,7 @@ export function WebWorkspaceMenu({
           const { summary, date, all } = details(ws, t, lang);
           return (
             <li key={ws.id} className={`min-w-0 px-3 py-2 ${selected ? "bg-accent/50" : ""}`} data-testid={`workspace-card-${ws.id}`}>
-              {editing?.id === ws.id ? (
+              {!readOnly && editing?.id === ws.id ? (
                 <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
                   event.preventDefault();
                   const name = editing.name.trim();
@@ -174,7 +175,7 @@ export function WebWorkspaceMenu({
                     <span className="min-w-0 max-w-full flex-1 break-words font-semibold [overflow-wrap:anywhere]">{name}</span>
                     {selected && <span className="flex shrink-0 items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-xs text-foreground"><Check size={12} aria-hidden="true" />{t("workspaces.activeBadge")}</span>}
                   </button>
-                  <button type="button" disabled={pending} className={`${control} text-foreground`} aria-label={t("workspaces.renameNamed", { name })} title={t("workspaces.rename")} data-testid={`rename-workspace-btn-${ws.id}`}
+                  {!readOnly && <><button type="button" disabled={pending} className={`${control} text-foreground`} aria-label={t("workspaces.renameNamed", { name })} title={t("workspaces.rename")} data-testid={`rename-workspace-btn-${ws.id}`}
                     ref={(el) => { if (el && renameControl.current?.dataset.testid === el.dataset.testid) renameControl.current = el; }}
                     onClick={(event) => { renameControl.current = event.currentTarget; setEditing({ id: ws.id, name }); }}>
                     <Pencil size={15} aria-hidden="true" />
@@ -182,7 +183,7 @@ export function WebWorkspaceMenu({
                   <button type="button" disabled={pending || workspaces.length <= 1} className={`${control} text-foreground hover:text-destructive`} aria-label={t("workspaces.deleteNamed", { name })} title={workspaces.length <= 1 ? t("workspaces.cannotDeleteLast") : t("workspaces.delete")} data-testid={`delete-workspace-btn-${ws.id}`}
                     onClick={() => { onClose(); onDeleteWorkspace(ws); }}>
                     <Trash2 size={15} aria-hidden="true" />
-                  </button>
+                  </button></>}
                 </div>
               )}
               <p className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 px-1.5 text-xs leading-relaxed text-foreground/85">

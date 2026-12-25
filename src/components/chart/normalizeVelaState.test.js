@@ -10,6 +10,7 @@ jest.mock("@/lib/format", () => ({ displaySymbol: (s) => s, fmtPrice: (p) => p }
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { VelaWorkspace } from "@luxalgo/vela/workspace";
+import { registerWidgetAction } from "@luxalgo/vela";
 import { MainChart, formatVelaSymbol, normalizeVelaState } from "./MainChart";
 
 test.each([false, true])("hides unsupported session settings and keeps the Vela bottom bar (mobile=%s)", (isMobile) => {
@@ -195,4 +196,101 @@ test("native restore overrides the visible market only; web and saved data stay 
   expect(restored.charts[1]).toEqual(raw.charts[1]);
   expect(normalizeVelaState(raw, "coinbase:ETH-USD").charts[0].symbol).toBe("yahoo:SNDK");
   expect(raw.charts[0].symbol).toBe("SNDK");
+});
+
+test("Pine engine is never registered in a denied chart and is destroyed on revocation", async () => {
+  const priorAct = global.IS_REACT_ACT_ENVIRONMENT;
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const registerEngine = jest.fn();
+  const destroy = jest.fn();
+  VelaWorkspace.mockImplementation(() => ({
+    cells: () => [{ chart: { registerEngine, on: jest.fn() } }],
+    on: jest.fn(),
+    destroy,
+  }));
+
+  try {
+    await act(async () => root.render(<MainChart key="denied" symbol="AAPL" canUsePineScript={false} />));
+    expect(registerEngine).not.toHaveBeenCalled();
+    await act(async () => root.render(<MainChart key="allowed" symbol="AAPL" canUsePineScript={true} />));
+    expect(registerEngine).toHaveBeenCalledTimes(1);
+    expect(registerEngine).toHaveBeenCalledWith("pine", expect.any(Object));
+    await act(async () => root.render(<MainChart key="denied" symbol="AAPL" canUsePineScript={false} />));
+    expect(destroy).toHaveBeenCalledTimes(2);
+    expect(registerEngine).toHaveBeenCalledTimes(1);
+  } finally {
+    act(() => root.unmount());
+    VelaWorkspace.mockReset();
+    global.IS_REACT_ACT_ENVIRONMENT = priorAct;
+  }
+});
+
+test("wide native tablet has accessible workspace controls, no duplicate Vela actions, and saves the real chart state", async () => {
+  const priorAct = global.IS_REACT_ACT_ENVIRONMENT;
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  jest.useFakeTimers();
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const eventHandlers = {};
+  let state = {charts:[{timeframe:"60"}], favorites:[]};
+  const onOpenWorkspaceMenu = jest.fn();
+  const onSaveWorkspace = jest.fn().mockResolvedValue(true);
+  registerWidgetAction.mockClear();
+  VelaWorkspace.mockReturnValue({
+    cells: () => [],
+    on: (event, handler) => { eventHandlers[event] = handler; },
+    getState: () => state,
+    destroy: jest.fn(),
+  });
+  const locate = id => container.querySelector(`[data-testid="${id}"]`);
+  try {
+    await act(async () => root.render(<MainChart nativeTabletWorkspaceControls canUsePineScript={false} symbol="AAPL" currentWorkspaceName="Market Overview" onOpenWorkspaceMenu={onOpenWorkspaceMenu} onSaveWorkspace={onSaveWorkspace} />));
+    const trigger = locate("native-tablet-workspace-menu-trigger");
+    const save = locate("native-tablet-workspace-save");
+    expect(trigger.textContent).toContain("Market Overview");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(save.disabled).toBe(true);
+    expect(registerWidgetAction.mock.calls.map(([action]) => action.id)).not.toContain("vela-workspace-menu-trigger");
+    expect(registerWidgetAction.mock.calls.map(([action]) => action.id)).not.toContain("vela-save-workspace");
+    act(() => trigger.click());
+    expect(onOpenWorkspaceMenu).toHaveBeenCalledWith(trigger);
+    act(() => jest.advanceTimersByTime(250));
+    state = {charts:[{timeframe:"15"}], favorites:[]};
+    act(() => eventHandlers["state:changed"]());
+    expect(save.disabled).toBe(false);
+    onSaveWorkspace.mockResolvedValueOnce(false);
+    await act(async () => {save.click();});
+    expect(save.disabled).toBe(false); // rejected save must not mark the chart clean
+    await act(async () => {save.click();save.click();});
+    expect(onSaveWorkspace).toHaveBeenCalledTimes(2);
+    expect(onSaveWorkspace).toHaveBeenCalledWith(state);
+    expect(save.disabled).toBe(true);
+  } finally {
+    act(() => root.unmount());
+    VelaWorkspace.mockReset();
+    jest.useRealTimers();
+    global.IS_REACT_ACT_ENVIRONMENT = priorAct;
+  }
+});
+
+test.each([true,false])("existing chart without tablet controls is unchanged (isMobile=%s)", async isMobile => {
+  const priorAct = global.IS_REACT_ACT_ENVIRONMENT;
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  registerWidgetAction.mockClear();
+  VelaWorkspace.mockReturnValue({cells:()=>[],on:jest.fn(),destroy:jest.fn()});
+  try {
+    await act(async () => root.render(<MainChart symbol="AAPL" isMobile={isMobile} nativeTabletWorkspaceControls={false} canUsePineScript={false} />));
+    expect(container.querySelector('[data-testid="native-tablet-workspace-controls"]')).toBeNull();
+    const ids=registerWidgetAction.mock.calls.map(([action])=>action.id);
+    expect(ids.includes("vela-workspace-menu-trigger")).toBe(!isMobile);
+    expect(ids.includes("vela-save-workspace")).toBe(!isMobile);
+  } finally {
+    act(()=>root.unmount());
+    VelaWorkspace.mockReset();
+    global.IS_REACT_ACT_ENVIRONMENT = priorAct;
+  }
 });

@@ -22,8 +22,11 @@ export const fetchQuotes = (symbols) =>
     return Array.isArray(quotes) ? quotes : [];
   });
 
-export const searchSymbols = (q) =>
-  axios.get(`${API}/search`, { params: { q } }).then((r) => r.data.results);
+export const searchSymbols = (q, lang) =>
+  axios.get(`${API}/search`, {
+    params: { q },
+    ...(["fr", "de", "es", "it"].includes(lang) ? { headers: { "Accept-Language": lang } } : {}),
+  }).then((r) => r.data.results);
 
 export const fetchNews = (symbol, category = "active", search = "", limit = 30) =>
   axios.get(`${API}/news`, { params: { symbol, category, search, limit } }).then((r) => r.data);

@@ -4,8 +4,9 @@ import { SymbolSearch } from "./SymbolSearch";
 import { searchSymbols } from "@/lib/api";
 
 jest.mock("@/lib/api", () => ({ searchSymbols: jest.fn() }));
+let mockLang = "en";
 jest.mock("@/i18n/LanguageContext", () => ({
-  useTranslation: () => ({ t: (key) => key }),
+  useTranslation: () => ({ lang: mockLang, t: (key) => key }),
 }));
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -18,6 +19,7 @@ describe("SymbolSearch", () => {
   let props;
 
   beforeEach(() => {
+    mockLang = "en";
     jest.useFakeTimers();
     searchSymbols.mockResolvedValue([match]);
     container = document.createElement("div");
@@ -37,14 +39,14 @@ describe("SymbolSearch", () => {
     act(() => root.render(<SymbolSearch {...props} {...options} />));
   }
 
-  async function search() {
+  async function search(lang = "en") {
     const input = lookup("symbol-search-input");
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "SNDK");
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () => { jest.advanceTimersByTime(150); });
-    expect(searchSymbols).toHaveBeenCalledWith("SNDK");
+    expect(searchSymbols).toHaveBeenCalledWith(...(lang === "en" ? ["SNDK"] : ["SNDK", lang]));
     return lookup("search-result-SNDK");
   }
 
@@ -63,6 +65,12 @@ describe("SymbolSearch", () => {
     expect(props.onOpenChange).not.toHaveBeenCalled();
     expect(input.value).toBe("");
     expect(document.activeElement).toBe(input);
+  });
+
+  it.each(["fr", "de", "es", "it"])("uses the selected interface language %s for search", async (locale) => {
+    mockLang = locale;
+    render();
+    await search(locale);
   });
 
   it("does not add an existing symbol from the row or Enter", async () => {

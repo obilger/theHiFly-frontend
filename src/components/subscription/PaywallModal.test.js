@@ -80,7 +80,7 @@ describe("PaywallModal Component", () => {
     act(() => root.render(<LanguageProvider><PaywallModal open /></LanguageProvider>));
     const panel = panelElement();
     expect(panel.textContent).toContain("Unlimited everything? You be the judge:");
-    expect(Array.from(panel.querySelectorAll("ul li"), li => li.textContent)).toEqual([
+    expect(Array.from(panel.querySelectorAll('[data-testid="subscription-benefits-list"] li'), li => li.textContent)).toEqual([
       "Up to 50 workspaces", "Up to 50 watchlists", "Built-in indicators: your screen sets the limit",
       "Pine Script indicators (web only for now): arrange them to fit your screen (up to 25 scripts saved per workspace)", "Secure multi-device sync",
     ]);
@@ -124,7 +124,7 @@ describe("PaywallModal Component", () => {
       expect(open.mock.calls.map(([url]) => url)).toEqual([
         "https://thehifly.com/terms/?lang=en", "https://thehifly.com/privacy/?lang=en",
       ]);
-      expect(Array.from(panelElement().querySelectorAll("ul li"), li => li.textContent)).toEqual([
+      expect(Array.from(panelElement().querySelectorAll('[data-testid="subscription-benefits-list"] li'), li => li.textContent)).toEqual([
         "Up to 50 workspaces", "Up to 50 watchlists", "Built-in indicators: your screen sets the limit", "Secure multi-device sync",
       ]);
       expect(panelElement().textContent).not.toMatch(/Pine\s*Script/i);

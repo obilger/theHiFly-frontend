@@ -755,6 +755,28 @@ export const Watchlist = ({
         (quote?.extSessionChangePercent ?? quote?.extChangePercent) != null;
     })
   );
+  const desktopAddBehavior = desktopWeb && !isMobile && !isNativeMobileApp();
+  const isEmpty = !sections.some((section) => section.symbols.length);
+
+  const handleHeaderAdd = () => {
+    if (desktopAddBehavior && active) {
+      const section = sections.find((item) => item.symbols.includes(active));
+      if (section) {
+        onAdd(section.title, section.symbols.indexOf(active) + 1);
+        return;
+      }
+    }
+    onAdd();
+  };
+
+  const handleEmptyListDoubleClick = (event) => {
+    if (!desktopAddBehavior || !isEmpty || event.button !== 0) return;
+    // Leave section toggles, renaming, contextual menus and other controls alone.
+    if (!event.currentTarget.contains(event.target) ||
+        event.target.closest?.("button, input, textarea, select, a, [role='button'], [role='menuitem'], [contenteditable='true']")) return;
+    onAdd();
+  };
+
   const [mobileActionTarget, setMobileActionTarget] = useState(null);
   const [mobileSectionActionTarget, setMobileSectionActionTarget] = useState(null);
   const [mobileSubMenu, setMobileSubMenu] = useState(null); // 'addToList' | 'moveToList' | null
@@ -918,7 +940,7 @@ export const Watchlist = ({
         <WatchlistSwitcher
           {...lists}
           hideSelector={hideSwitcher}
-          onAddSymbol={() => onAdd()}
+          onAddSymbol={handleHeaderAdd}
           isMobile={isMobile}
           desktopWeb={desktopWeb}
           dragging={dragging}
@@ -997,6 +1019,7 @@ export const Watchlist = ({
             ref={scrollRef}
             aria-busy={canPullToRefresh ? refreshing : undefined}
             data-testid="watchlist-container"
+            onDoubleClick={desktopAddBehavior ? handleEmptyListDoubleClick : undefined}
             onContextMenu={(e) => {
               if (isMobile) e.preventDefault();
             }}
@@ -1009,7 +1032,7 @@ export const Watchlist = ({
               refreshing={refreshing}
               t={t}
             >
-            {!sections.some((s) => s.symbols.length) && (
+            {isEmpty && (
               <div className={`p-6 text-center text-[12px] ${desktopWeb ? "text-muted-foreground" : "text-[#787b86]"}`} data-testid="watchlist-empty">
                 {t("watchlist.emptySearchPlus")}
               </div>

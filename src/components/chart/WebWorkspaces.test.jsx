@@ -101,4 +101,36 @@ describe("workspace controls on the web", () => {
     expect(onSubmit.mock.calls).toEqual([["Baromètre"], ["Baromètre"]]);
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
+  test("selects a localized native template and submits its stable id", async () => {
+    const onSubmit = jest.fn().mockResolvedValue(true);
+    act(() => root.render(
+      <LanguageProvider>
+        <WebWorkspaceNameDialog open mode="new" onOpenChange={jest.fn()} onSubmit={onSubmit} restoreFocus={jest.fn()} />
+      </LanguageProvider>
+    ));
+    const select = item("workspace-preset-select");
+    act(() => {
+      select.value = "trendFollowing";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(item("workspace-name-input").value).toBe("Suivi de tendance");
+    await act(async () => item("create-workspace-submit-btn").click());
+    expect(onSubmit).toHaveBeenCalledWith("Suivi de tendance", "trendFollowing");
+  });
+
+  test("guest menu permits activation but hides all workspace management actions", async () => {
+    const onSelectWorkspace = jest.fn().mockResolvedValue(true);
+    const onClose = jest.fn();
+    act(() => root.render(
+      <LanguageProvider>
+        <WebWorkspaceMenu open readOnly workspaces={[workspaceA, workspaceB]} activeWorkspaceId="a"
+          onSelectWorkspace={onSelectWorkspace} onClose={onClose} restoreFocus={jest.fn()} />
+      </LanguageProvider>
+    ));
+    for (const id of ["new-workspace-btn", "save-as-workspace-btn", "rename-workspace-btn-a", "delete-workspace-btn-a"]) expect(item(id)).toBeNull();
+    await act(async () => item("workspace-select-b").click());
+    expect(onSelectWorkspace).toHaveBeenCalledWith(workspaceB);
+    expect(onClose).toHaveBeenCalled();
+  });
+
 });

@@ -11,7 +11,7 @@ const filters = ["All", "Equities", "ETFs", "Forex", "Crypto", "Indices", "Futur
 const focusClass = "focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
 
 export const SymbolSearch = ({ open, onOpenChange, onSelect, onAdd, has, isMobile = false, addFromResult = false }) => {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const web = !isNativeMobileApp();
   const id = useId();
   const filterRefs = useRef([]);
@@ -49,7 +49,7 @@ export const SymbolSearch = ({ open, onOpenChange, onSelect, onAdd, has, isMobil
     if (web) setResults([]);
     const timeout = setTimeout(async () => {
       try {
-        const matches = await searchSymbols(term);
+        const matches = await (lang && lang !== "en" ? searchSymbols(term, lang) : searchSymbols(term));
         if (!cancelled) setResults(Array.isArray(matches) ? matches : []);
       } catch (_) {
         if (!cancelled) {
@@ -65,7 +65,7 @@ export const SymbolSearch = ({ open, onOpenChange, onSelect, onAdd, has, isMobil
       cancelled = true;
       clearTimeout(timeout);
     };
-  }, [q, open, retry, web]);
+  }, [q, open, retry, web, lang]);
 
   const matchesFilter = (result) => {
     if (activeFilter === "All") return true;

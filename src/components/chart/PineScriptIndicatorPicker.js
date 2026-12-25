@@ -1,5 +1,6 @@
 import { getPineLibraryOwner, subscribePineLibraryOwner } from "./pineLibraryOwner";
 import { BACKEND_URL } from "@/lib/backendUrl";
+import { isPinePickerAllowed } from "@/lib/pineAccess";
 import axios from "axios";
 import { registerWidgetAction, registerWidgetAttachment } from "@luxalgo/vela/plugin";
 import { Dialog } from "@luxalgo/vela/ui";
@@ -65,12 +66,7 @@ registerWidgetAttachment({
     let searchInput;
     let tabsNode;
     let contentNode;
-    const isPineAllowed = () => {
-      if (typeof window !== "undefined" && typeof window.__canUseMobilePine === "boolean") {
-        return window.__canUseMobilePine;
-      }
-      return true;
-    };
+    const isPineAllowed = () => isPinePickerAllowed(typeof window !== "undefined" ? window : undefined);
 
     const renderTabs = () => {
       if (!tabsNode) return;
@@ -286,10 +282,11 @@ registerWidgetAttachment({
       loading = true;
       renderContent();
       try {
+        const allowPine = isPineAllowed();
         const [natives, personal, community] = await Promise.all([
           ctx.chart.availableNativeIndicators(),
-          owner ? axios.get(`${BACKEND_URL}/api/user/pinescripts`).catch(() => ({ data: { scripts: [] } })) : null,
-          axios.get(`${BACKEND_URL}/api/user/community-pinescripts`).catch(() => ({ data: { scripts: [] } })),
+          allowPine && owner ? axios.get(`${BACKEND_URL}/api/user/pinescripts`).catch(() => ({ data: { scripts: [] } })) : null,
+          allowPine ? axios.get(`${BACKEND_URL}/api/user/community-pinescripts`).catch(() => ({ data: { scripts: [] } })) : null,
         ]);
         if (disposed || request !== privateRequest || owner !== getPineLibraryOwner()) return;
         nativeIndicators = (natives || [])
@@ -299,8 +296,8 @@ registerWidgetAttachment({
               sensitivity: "base",
               numeric: true,
             }));
-        personalScripts = personal?.data?.scripts || [];
-        communityScripts = [...COMMUNITY_SCRIPTS, ...(community.data?.scripts || [])];
+        personalScripts = isPineAllowed() ? (personal?.data?.scripts || []) : [];
+        communityScripts = isPineAllowed() ? [...COMMUNITY_SCRIPTS, ...(community?.data?.scripts || [])] : [];
         refreshActiveIndicators();
         renderTabs();
       } catch (error) {

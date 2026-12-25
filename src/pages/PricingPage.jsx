@@ -1,3 +1,4 @@
+import { NativeIndicatorBenefits } from "@/components/subscription/NativeIndicatorBenefits";
 import React, { useState } from "react";
 import { Zap, Sparkles, Check, ShieldCheck, ArrowRight, Clock } from "lucide-react";
 import PublicLayout from "@/components/public/PublicLayout";
@@ -158,7 +159,7 @@ export default function PricingPage() {
             </span>
           </div>
 
-          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+          <ul data-testid="subscription-benefits-list" className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
             {["workspaceBenefit", "watchlistBenefit", "benefit2", "benefit3", "benefit4"].map(key => (
               <li key={key} className="flex items-center gap-3 text-sm text-[#b2b5be]">
                 {key === "benefit4" ? (
@@ -170,6 +171,8 @@ export default function PricingPage() {
               </li>
             ))}
           </ul>
+
+          <div className="text-[#b2b5be]"><NativeIndicatorBenefits /></div>
 
           {/* Guarantees */}
           <div className="flex flex-wrap items-center justify-center gap-6 pt-4 border-t border-[#2a2e39] text-xs text-[#787b86]">

@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { WorkspacePresetPicker } from "./WorkspacePresetPicker";
 import { useTranslation } from "@/i18n/LanguageContext";
 
 export function WebWorkspaceNameDialog({ open, onOpenChange, mode, currentName, onSubmit, restoreFocus }) {
@@ -8,6 +9,7 @@ export function WebWorkspaceNameDialog({ open, onOpenChange, mode, currentName, 
   const busyRef = useRef(false);
   const inputRef = useRef(null);
   const [name, setName] = useState("");
+  const [presetId, setPresetId] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const copy = mode === "copy";
@@ -16,6 +18,7 @@ export function WebWorkspaceNameDialog({ open, onOpenChange, mode, currentName, 
   useLayoutEffect(() => {
     if (!open) return;
     setName(initialName);
+    setPresetId("");
     setFailed(false);
   }, [open, initialName]);
 
@@ -28,7 +31,7 @@ export function WebWorkspaceNameDialog({ open, onOpenChange, mode, currentName, 
     setFailed(false);
     let ok = false;
     try {
-      ok = await onSubmit(trimmed);
+      ok = await (presetId && !copy ? onSubmit(trimmed, presetId) : onSubmit(trimmed));
     } catch {
       ok = false;
     } finally {
@@ -56,9 +59,10 @@ export function WebWorkspaceNameDialog({ open, onOpenChange, mode, currentName, 
       >
         <DialogHeader>
           <DialogTitle>{t(copy ? "workspaces.copyAction" : "workspaces.newWorkspace")}</DialogTitle>
-          <DialogDescription className="text-foreground/80">{t(copy ? "workspaces.copyDescription" : "workspaces.createDescription")}</DialogDescription>
+          <DialogDescription className="text-foreground/80">{t(copy ? "workspaces.copyDescription" : "workspacePresets.createDescription")}</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4">
+          {!copy && <WorkspacePresetPicker value={presetId} disabled={busy} onChange={(id) => { setPresetId(id); setName(id ? t(`workspacePresets.${id}`) : ""); }} />}
           <div>
             <label htmlFor={id} className="mb-1.5 block font-medium text-foreground">{t("workspaces.nameLabel")}</label>
             <input id={id} ref={inputRef} value={name} onChange={(event) => setName(event.target.value)} readOnly={busy}

@@ -57,6 +57,47 @@ describe("Desktop web watchlist", () => {
     expect(find("watchlist").classList.contains("bg-background")).toBe(true);
   });
 
+  test.each([
+    ["named section", [{ title: "Stocks", symbols: ["AAA", "BBB", "CCC"] }, { title: "Crypto", symbols: ["BTC-USD"] }], "BBB", ["Stocks", 2]],
+    ["unsectioned symbols", [{ title: "", symbols: ["AAA", "BBB"] }], "AAA", ["", 1]],
+    ["last row", [{ title: "Stocks", symbols: ["AAA", "BBB"] }], "BBB", ["Stocks", 2]],
+    ["chart symbol not in the active list", [{ title: "Stocks", symbols: ["AAA", "BBB"] }], "OTHER", []],
+    ["no selected symbol", [{ title: "Stocks", symbols: ["AAA", "BBB"] }], undefined, []],
+  ])("inserts after the visible selected row: %s", (_label, sections, active, expected) => {
+    const { onAdd } = render({ desktopWeb: true, sections, active });
+    act(() => find("watchlist-add-button").click());
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    expect(onAdd.mock.calls[0]).toEqual(expected);
+  });
+
+  test("double-click opens addition once from an empty list, including its blank area", () => {
+    const { onAdd } = render({ desktopWeb: true });
+    const doubleClick = (target) => act(() => target.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, button: 0 })));
+    doubleClick(find("watchlist-empty"));
+    expect(onAdd.mock.calls).toEqual([[]]);
+    doubleClick(find("watchlist-container"));
+    expect(onAdd.mock.calls).toEqual([[], []]);
+  });
+
+  test("double-clicking a populated list or a section control does not open addition", () => {
+    const { onAdd } = render({ desktopWeb: true, sections: [{ title: "Stocks", symbols: ["AAA"] }] });
+    act(() => find("watchlist-container").dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    expect(onAdd).not.toHaveBeenCalled();
+    const emptySections = [{ title: "Stocks", symbols: [] }];
+    const state = render({ desktopWeb: true, sections: emptySections });
+    act(() => find("watchlist-section-toggle-Stocks").dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    expect(state.onAdd).not.toHaveBeenCalled();
+  });
+
+  test.each([{ isMobile: true }, { desktopWeb: false, isMobile: false }])("does not change mobile/native addition (%j)", (options) => {
+    const { onAdd } = render(options);
+    act(() => find("watchlist-container").dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    expect(onAdd).not.toHaveBeenCalled();
+    const populated = render({ ...options, sections: [{ title: "Stocks", symbols: ["AAA"] }], active: "AAA" });
+    act(() => find("watchlist-add-button").click());
+    expect(populated.onAdd.mock.calls).toEqual([[]]);
+  });
+
   test("restores bare colored desktop initials at their original size and keeps list switching", () => {
     const { onSelect } = render({ desktopWeb: true });
     const first = find("watchlist-shortcut-apple");
